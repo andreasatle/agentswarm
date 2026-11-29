@@ -17,7 +17,7 @@ from typing import Any, ClassVar, Protocol, runtime_checkable
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddleware
-from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain.agents.middleware.types import AgentState, ModelRequest, ModelResponse, hook_config
 from langchain.agents.structured_output import StructuredOutputError, ToolStrategy
 from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain.tools import BaseTool
@@ -27,6 +27,7 @@ from langchain_core.messages import AnyMessage, BaseMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import StructuredTool
+from langgraph.runtime import Runtime
 from pydantic import BaseModel, ValidationError
 
 from agentswarm.core.config import Price
@@ -116,6 +117,13 @@ class Toolbox(Protocol):
     """Tools a worker may call. Each is a method with type hints and a docstring the model reads."""
 
     def tools(self) -> Sequence[Callable[..., str]]: ...
+
+
+@runtime_checkable
+class Stoppable(Protocol):
+    """A toolbox that can tell its agent to stop: the model only repeats calls, after being told to finish."""
+
+    def stopped(self) -> bool: ...
 
 
 class Prefixed(BaseModel):
@@ -274,6 +282,7 @@ class LangChainWorker:
             middleware=[
                 Admitting(admission, tokens, Prompts.system(instructions)),
                 ModelCallLimitMiddleware(run_limit=self._max_model_calls, exit_behavior="end"),
+                *([Stopping(toolbox)] if isinstance(toolbox, Stoppable) else []),
                 *([Trimming(self._price, self._context_window, self._max_model_calls)] if self._trim else []),
                 *self.caching(),
             ],
@@ -457,6 +466,28 @@ class Admission:
         """Called once the run's usage is reported."""
         if self._meter is not None:
             self._meter.release(self._run)
+
+
+class Stopping(AgentMiddleware[Any, Any]):
+    """Ends the tool loop when the toolbox says so, as the call limit does: the final answer is asked for and
+    the work so far is judged. A model told to finish that keeps repeating calls paid for every one of them
+    until the limit (qwen3-coder-30b on TOML, 2026-11-29: 1,660 file listings in 32 attempts, 32 edits)."""
+
+    MESSAGE = "Stopped: the model kept repeating calls that change nothing after it was told to finish."
+
+    def __init__(self, toolbox: Stoppable) -> None:
+        super().__init__()
+        self._toolbox = toolbox
+
+    @hook_config(can_jump_to=["end"])
+    def before_model(self, state: AgentState[Any], runtime: Runtime[Any]) -> dict[str, Any] | None:
+        if self._toolbox.stopped():
+            return {"jump_to": "end", "messages": [AIMessage(content=self.MESSAGE)]}
+        return None
+
+    @hook_config(can_jump_to=["end"])
+    async def abefore_model(self, state: AgentState[Any], runtime: Runtime[Any]) -> dict[str, Any] | None:
+        return self.before_model(state, runtime)
 
 
 class Admitting(AgentMiddleware[Any, Any]):

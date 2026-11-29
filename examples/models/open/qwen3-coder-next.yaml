@@ -4,4 +4,5 @@ model: "openai:qwen/qwen3-coder-next"
 base_url: "https://openrouter.ai/api/v1"
 api_key_env: OPENROUTER_API_KEY
 max_tokens: 16384
+temperature: 0.7  # Qwen's recommendation for its coders, as in the local runs
 usd_per_million: {input: 0.12, output: 0.8, cache_read: 0.07}

@@ -121,6 +121,23 @@ class TestWorktreeToolbox:
         assert box.list_files() == Traced.FINISH  # the third refusal
         assert [c.tool for c in box.calls].count("list_files") == 7
 
+    def test_a_model_that_ignores_finish_is_stopped_but_a_call_in_between_resets_it(
+        self, tmp_path: Path
+    ) -> None:
+        box = Toolboxes.of(Workspace(tmp_path).worktree)
+        box.write_file("a.py", "x = 1\n")
+        box.list_files()
+        box.list_files()
+        for _ in range(Traced.REPEATS + Traced.IGNORED - 1):
+            box.list_files()  # refused
+        assert not box.stopped()
+        box.read_file("a.py")  # a call that runs: not stuck after all
+        box.list_files()
+        assert not box.stopped()
+        for _ in range(Traced.REPEATS + Traced.IGNORED - 1):
+            box.list_files()
+        assert box.stopped()
+
     @pytest.mark.parametrize(
         "path", ["/etc/passwd", "../outside.txt", "a/../../outside.txt", ".git/config", ""]
     )

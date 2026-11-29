@@ -83,6 +83,7 @@ class Traced:
     """
 
     REPEATS: ClassVar[int] = 3
+    IGNORED: ClassVar[int] = 3  # refusals in a row after being told to finish: then the attempt is stopped
     RUNS: ClassVar[int] = 2  # times the same read-only call is run between changes
     REPEATED = (
         "You already called {tool} with these arguments, and no file has changed since: the answer is the "
@@ -101,10 +102,12 @@ class Traced:
             # short, the model told to call again (2026-10-17: refusing that stopped a writer's reading)
             if self.seen.get(key, 0) >= Traced.RUNS:
                 self.repeats += 1
+                self.refused += 1
                 result = (
                     Traced.FINISH if self.repeats >= Traced.REPEATS else Traced.REPEATED.format(tool=key[0])
                 )
             else:
+                self.refused = 0
                 self.seen[key] = self.seen.get(key, 0) + 1
                 result = method(self, *args, **kwargs)
             given = sum(len(str(a)) for a in (*args, *kwargs.values()))
@@ -120,6 +123,7 @@ class Traced:
         @functools.wraps(method)
         def traced(self: "WorktreeToolbox", *args: object, **kwargs: object) -> str:
             result = method(self, *args, **kwargs)
+            self.refused = 0
             if not result.startswith("error:"):
                 self.seen.clear()
             given = sum(len(str(a)) for a in (*args, *kwargs.values()))
@@ -165,11 +169,16 @@ class WorktreeToolbox:
         self.calls: list[ToolCall] = []  # every tool call so far, for the board (ToolsUsed)
         self.seen: dict[tuple[str, str, str], int] = {}  # read-only calls since the last change: how often
         self.repeats = 0
+        self.refused = 0  # repeats refused in a row, with no call run in between
         self.repairs: list[bool] = []  # each repair round of the attempt: whether the checks passed after it
         self.rulings: list[CheckDisputed] = []  # the referee's rulings on tests the builder disputed
         self.ruled: set[str] = set()  # tests ruled on already: each is disputed once (shared across attempts)
 
     FINISH_AT: ClassVar[int] = 5  # with this few calls left, the model is told to make its edits and finish
+
+    def stopped(self) -> bool:
+        """Told to finish, the model kept repeating: its agent is stopped and the work so far judged."""
+        return self.refused >= Traced.REPEATS + Traced.IGNORED
 
     def text(self, path: str) -> str | None:
         """A file's whole text for plain code (not a tool: no limit, no line numbers); None if unreadable."""

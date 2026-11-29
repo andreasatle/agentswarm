@@ -21,6 +21,7 @@ from agentswarm.llm.workers import (
     InvalidAnswer,
     LangChainWorker,
     Prompts,
+    Stopping,
     Stops,
     Tokens,
     Toolbox,
@@ -65,7 +66,27 @@ class Library:
         return [self.read_book]
 
 
+class Stubborn(Notebook):
+    """A toolbox that asks its agent to stop after a number of notes."""
+
+    def __init__(self, stop_after: int) -> None:
+        super().__init__()
+        self._stop_after = stop_after
+
+    def stopped(self) -> bool:
+        return len(self.notes) >= self._stop_after
+
+
 class TestLangChainWorker:
+    async def test_a_toolbox_that_says_stop_ends_the_loop_before_the_next_call(self) -> None:
+        replies = Replies()
+        for i in range(5):
+            replies.call("write_note", text=str(i))
+        box = Stubborn(stop_after=2)
+        with pytest.raises(InvalidAnswer, match=Stopping.MESSAGE):  # then the final answer is asked for
+            await LangChainWorker(replies.model()).run("Do it.", Payload(task="t"), Answer, box)
+        assert box.notes == ["0", "1"]  # no more calls once it said stop
+
     async def test_runs_tools_then_returns_the_structured_answer(self) -> None:
         model = Replies().call("write_note", text="hello").call("Answer", summary="done").model()
         notebook = Notebook()
