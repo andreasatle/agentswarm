@@ -563,6 +563,14 @@ class TestProviderFailures:
             ValueError()
         )
 
+    def test_a_tool_call_the_server_cant_parse_is_the_models_failure(self) -> None:
+        class ResponseError(Exception):
+            status_code = 500
+
+        garbled = ResponseError("XML syntax error on line 3: element <function> closed by </parameter>")
+        assert not ProviderUnavailable.describes(garbled)
+        assert ProviderUnavailable.describes(ResponseError("model runner has unexpectedly stopped"))
+
     async def test_a_provider_failure_pauses_the_project_instead_of_failing_the_work(
         self, tmp_path: Path
     ) -> None:

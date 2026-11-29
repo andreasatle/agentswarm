@@ -62,11 +62,17 @@ class ProviderUnavailable(WorkerError):
     """
 
     REFUSED: ClassVar[frozenset[int]] = frozenset({401, 402, 403, 408, 429})  # keys, credit, limits, timeouts
+    # A server error that is the model's doing: Ollama answers 500 when it can't parse the tool call the model
+    # wrote (qwen3-coder:30b, 2026-10-14: "XML syntax error ... element <function> closed by </parameter>"),
+    # which paused a whole local run; it is one failed attempt, like any invalid answer.
+    MALFORMED: ClassVar[tuple[str, ...]] = ("XML syntax error", "error parsing tool call")
 
     @classmethod
     def describes(cls, error: Exception) -> bool:
         """An HTTP refusal or server error from any provider's SDK, or a connection that failed."""
         status = getattr(error, "status_code", None)
+        if any(marker in str(error) for marker in cls.MALFORMED):
+            return False
         if isinstance(status, int):
             return status in cls.REFUSED or status >= 500
         name = type(error).__name__
