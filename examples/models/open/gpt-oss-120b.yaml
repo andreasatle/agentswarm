@@ -1,0 +1,7 @@
+# openai/gpt-oss-120b through OpenRouter (OPENROUTER_API_KEY in .env), for the open-coder benchmark (goal 17).
+# Size class: ~64-96 GB: MoE 117B, 5B active. Listed prices 2026-11-29; the billed cost is recorded.
+model: "openai:openai/gpt-oss-120b"
+base_url: "https://openrouter.ai/api/v1"
+api_key_env: OPENROUTER_API_KEY
+max_tokens: 16384
+usd_per_million: {input: 0.05, output: 0.25, cache_read: 0.05}

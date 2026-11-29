@@ -1,0 +1,7 @@
+# qwen/qwen3-coder-30b-a3b-instruct through OpenRouter (OPENROUTER_API_KEY in .env), for the open-coder benchmark (goal 17).
+# Size class: 24 GB: the model of the local runs, hosted. Listed prices 2026-11-29; the billed cost is recorded.
+model: "openai:qwen/qwen3-coder-30b-a3b-instruct"
+base_url: "https://openrouter.ai/api/v1"
+api_key_env: OPENROUTER_API_KEY
+max_tokens: 16384
+usd_per_million: {input: 0.07, output: 0.28, cache_read: 0.07}  # no cache discount listed

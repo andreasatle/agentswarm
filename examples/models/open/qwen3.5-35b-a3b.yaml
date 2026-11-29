@@ -1,0 +1,7 @@
+# qwen/qwen3.5-35b-a3b through OpenRouter (OPENROUTER_API_KEY in .env), for the open-coder benchmark (goal 17).
+# Size class: 24 GB: MoE, 3B active. Listed prices 2026-11-29; the billed cost is recorded.
+model: "openai:qwen/qwen3.5-35b-a3b"
+base_url: "https://openrouter.ai/api/v1"
+api_key_env: OPENROUTER_API_KEY
+max_tokens: 16384
+usd_per_million: {input: 0.14, output: 1.0, cache_read: 0.05}

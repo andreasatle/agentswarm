@@ -1,0 +1,7 @@
+# qwen/qwen3.5-122b-a10b through OpenRouter (OPENROUTER_API_KEY in .env), for the open-coder benchmark (goal 17).
+# Size class: ~128 GB: MoE 122B, 10B active. Listed prices 2026-11-29; the billed cost is recorded.
+model: "openai:qwen/qwen3.5-122b-a10b"
+base_url: "https://openrouter.ai/api/v1"
+api_key_env: OPENROUTER_API_KEY
+max_tokens: 16384
+usd_per_million: {input: 0.26, output: 2.08, cache_read: 0.26}  # no cache discount listed
