@@ -119,8 +119,16 @@ class Progress:
             held_out=Tally(passed=sum(p for p, _ in hidden), total=sum(t for _, t in hidden))
             if held_out
             else None,
+            groups={label: self.group(score, held_out, part) for label, part in self._score.groups.items()},
             spent_usd=views.spent()[0],
         )
+
+    @staticmethod
+    def group(score: Score, held_out: Sequence[Path], part: str) -> Tally:
+        """The held-out test files whose name has `part`, summed."""
+        prefixes = tuple(f"{Scoreboard.EXTRA}/{p.name}/" for p in held_out)
+        mine = [f for f in score.files if f.path.startswith(prefixes) and part in f.path.rsplit("/", 1)[-1]]
+        return Tally(passed=sum(f.passed for f in mine), total=sum(f.total for f in mine))
 
     @staticmethod
     def tally(t: Tally) -> str:
@@ -140,6 +148,11 @@ class Progress:
             lines.append(
                 f"  held out:   {cls.tally(before.held_out)} -> {cls.tally(after.held_out)} ({held:+d})"
             )
+        for label, now in after.groups.items():
+            was = before.groups.get(label)
+            change = f" ({now.passed - was.passed:+d})" if was is not None else ""
+            start = f"{cls.tally(was)} -> " if was is not None else ""
+            lines.append(f"    {label}: {start}{cls.tally(now)}{change}")
         units = [
             (a.passed - b.passed, label)
             for b, a, label in (

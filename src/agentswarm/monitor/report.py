@@ -80,7 +80,8 @@ class Report:
             case Scored():
                 seen = f", seen {Progress.tally(event.seen)}" if event.seen is not None else ""
                 held = f", held out {Progress.tally(event.held_out)}" if event.held_out is not None else ""
-                return f"scored {event.level} at {event.commit[:10]}{seen}{held}"
+                kinds = "".join(f", {label} {Progress.tally(t)}" for label, t in event.groups.items())
+                return f"scored {event.level} at {event.commit[:10]}{seen}{held}{kinds}"
             case Paused():
                 return f"PAUSED: {event.reason}"
             case Resumed():

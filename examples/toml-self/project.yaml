@@ -84,7 +84,7 @@ teams:
       - The tests in tests/acceptance/ were written by another model from the spec and can be wrong. If one contradicts the spec, don't work around it; name it in `disputes` with the spec's exact words. A referee rules, and a test ruled wrong is skipped.
 gates:
   - {from: raw, to: experimental, hard_checks: [spec, own-parser, layout]}
-score: {check: spec, held_out: [~/agentswarm-data/toml/self/held_out]}  # all 679 tests, never shown
+score: {check: spec, held_out: [~/agentswarm-data/toml/self/held_out], groups: {valid: _valid_, invalid: _invalid_}}  # all 679 tests, never shown
 budgets: {usd_per_day: 8.4, reserve_usd: 0.3}  # 2026-10-13 (UTC): $3.39 spent by the first run, $5 for the second (approved)
 supervisor: {stall_after_minutes: 60}
 jev: {mode: shadow, active: ["size:*", "route:*"]}  # Jev decides whether the task is split: by spec section

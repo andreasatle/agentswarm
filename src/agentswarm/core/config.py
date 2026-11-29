@@ -506,6 +506,10 @@ class ScoreConfig(Strict):
     check: str  # a test check (`checks.<name>`) whose command runs pytest
     seen: str = "tests/acceptance/"  # where the tests the agents see live in the repository
     held_out: tuple[Path, ...] = ()  # folders of tests no agent sees, copied in only to score
+    # Held-out tests also tallied by kind: label -> a substring of the test file's name. A parser's suite is
+    # mostly documents it must reject, which a parser that rejects everything passes (2026-11-29: a 53-line
+    # parser knowing only booleans scored 91/124 on TOML, 3 of its 35 valid documents), so each kind is shown.
+    groups: dict[str, str] = {}
 
 
 class QuestionsConfig(Strict):

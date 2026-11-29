@@ -585,6 +585,7 @@ class Scored(Frozen):
     commit: str
     seen: Tally | None  # the tests the agents see; None when they see none (a guide: only hidden questions)
     held_out: Tally | None  # tests no agent has seen; None when the project has none
+    groups: dict[str, Tally] = {}  # the held-out tests by kind (`score.groups`), e.g. valid and invalid
     spent_usd: float = Field(ge=0)  # all spend on the board when measured: the cost between two scores
     # A document's hidden questions one by one, so a revision can be traced to what it gained or lost
     questions: tuple[QuestionOutcome, ...] = ()

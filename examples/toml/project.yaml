@@ -79,7 +79,7 @@ teams:
 gates:
   - {from: raw, to: experimental, hard_checks: [spec, own-parser, layout]}
 worklist: {check: spec, max_open: 1, attempts_per_file: 3, shown: 10}
-score: {check: spec, held_out: [~/agentswarm-data/toml/out/held_out]}  # measured at the start and end of every run
+score: {check: spec, held_out: [~/agentswarm-data/toml/out/held_out], groups: {valid: _valid_, invalid: _invalid_}}  # measured at the start and end of every run
 budgets: {usd_per_day: 3.0, reserve_usd: 0.3}  # set per approved run
 supervisor: {stall_after_minutes: 60}
 jev: {mode: shadow, active: ["route:*"]}  # try first, split only what every model fails (ADaPT): the size question only logs

@@ -6,7 +6,7 @@ from pathlib import Path
 from agentswarm.core.config import ProjectConfig
 from agentswarm.core.domain import Level, Scored, Tally
 from agentswarm.evaluation.commonmark import CommonMarkImport
-from agentswarm.evaluation.score import Progress, Scoreboard
+from agentswarm.evaluation.score import FileScore, Progress, Score, Scoreboard
 from agentswarm.workspace.git import Git, Repository
 from agentswarm.workspace.sandbox import LocalSandbox
 from tests.support.harness import Harness
@@ -114,6 +114,38 @@ class TestProgress:
         assert "seen tests: 227/522 (43%) -> 237/522 (45%) (+10)" in report
         assert "held out:   60/130 (46%) -> 62/130 (48%) (+2)" in report
         assert "$0.25 per seen example gained" in report
+
+    def test_held_out_tests_are_also_tallied_by_kind(self, tmp_path: Path) -> None:
+        held = tmp_path / "held_out"
+        extra = f"{Scoreboard.EXTRA}/held_out"
+        score = Score(
+            commit="c" * 40,
+            files=(
+                FileScore(path=f"{extra}/test_01_valid_array.py", passed=3, total=10),
+                FileScore(path=f"{extra}/test_13_invalid_array.py", passed=9, total=9),
+                FileScore(path=f"{extra}/test_14_invalid_bool.py", passed=4, total=4),
+                FileScore(
+                    path="tests/acceptance/test_01_valid_array.py", passed=5, total=5
+                ),  # seen: not held out
+            ),
+        )
+        assert Progress.group(score, [held], "_valid_") == Tally(passed=3, total=10)
+        assert Progress.group(score, [held], "_invalid_") == Tally(passed=13, total=13)
+
+        def at(valid: int, invalid: int) -> Scored:
+            groups = {"valid": Tally(passed=valid, total=10), "invalid": Tally(passed=invalid, total=13)}
+            return Scored(
+                level=Level("experimental"),
+                commit="c" * 40,
+                seen=None,
+                held_out=None,
+                groups=groups,
+                spent_usd=0,
+            )
+
+        report = Progress.render(at(1, 2), at(3, 13))
+        assert "valid: 1/10 (10%) -> 3/10 (30%) (+2)" in report
+        assert "invalid: 2/13 (15%) -> 13/13 (100%) (+11)" in report
 
 
 class TestSpecText:

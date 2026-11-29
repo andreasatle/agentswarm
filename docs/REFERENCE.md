@@ -113,7 +113,7 @@ One YAML file per project, validated into `ProjectConfig` when loaded. Unknown k
 | `supervisor` | see below | | |
 | `jev` | see below | | |
 | `worklist` | none | | Failing tests of a ratchet check become work items: `{check, max_open, attempts_per_file, shown, only}` (`control/worklist.py`). |
-| `score` | none | | The definition of done as numbers: `{check, seen: "tests/acceptance/", held_out: [DIR]}`. Every run is scored at its start and end (a `Scored` event) and reports examples gained and the cost per example; `agentswarm score` records one by hand. |
+| `score` | none | | The definition of done as numbers: `{check, seen: "tests/acceptance/", held_out: [DIR], groups: {LABEL: PART}}`; `groups` also tallies the held-out tests by kind (the files whose name has PART), since a suite of mostly invalid documents rewards a parser that rejects everything. Every run is scored at its start and end (a `Scored` event) and reports examples gained and the cost per example; `agentswarm score` records one by hand. |
 
 Validation rules: teams watch known levels; gates connect adjacent levels and name defined checks; teams name defined models and checks; `requires:` names teams watching the gate's lower level; the gate out of the lowest level can't require sign-offs; a judge sits only on the gate out of the lowest level (trains promote on sign-offs; backlog); `jev.fallback` names a defined model; a team sets `model` or `model_tiers`, not both.
 
@@ -227,7 +227,7 @@ Every state change is one of these, appended to the log. "Change" marks events t
 | `Sized` | artifact, fits, children, decision | `fits=false` makes an umbrella. | yes |
 | `Paused` / `Resumed` | reason | Project-wide pause of teams that start work. | |
 | `Spent` | by, model, input_tokens, output_tokens, usd, priced, billed, cache_read_tokens, cache_write_tokens, model_calls, largest_input, artifact, model_id, prompt (`PromptId`: answer type and version, a hash of the wording, schema and tools) | Project-wide spend (budgets, reports); with an artifact, also in its history, so each attempt's cost can be read. | |
-| `Scored` | level, commit, seen, held_out, spent_usd | The definition of done as numbers, at the start and end of a run. | |
+| `Scored` | level, commit, seen, held_out, groups, spent_usd | The definition of done as numbers, at the start and end of a run. | |
 | `Profiled`, `Routed` | artifact, difficulty, attributes / team, call_kind, model | What Jev said about a task, and the model a team's calls start on. | |
 | `AttemptFailed` | artifact, team, model, reason, changed_nothing, kept | A discarded attempt (a model's failure, for routing); `kept`: passing but unfinished work kept on the branch. | |
 | `Repaired` | artifact, team, model, passed | One repair round, settled as a `repair` outcome. | |
