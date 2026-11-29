@@ -40,8 +40,9 @@ checks:
       - |
         import pathlib, re, sys
         banned = re.compile(r"^\s*(import|from)\s+(jsonpath|jsonpath_ng|jsonpath_rw|jsonpath2|python_jsonpath|jmespath|subprocess)\b", re.M)
+        dynamic = re.compile(r"\b(importlib|__import__|exec|eval)\b")  # an import the line check can't see
         # Here the tests too: a JSONPath library in a check would give known answers, a label
-        found = [str(p) for d in ("jsonpathpy", "tests") for p in pathlib.Path(d).rglob("*.py") if banned.search(p.read_text())]
+        found = [str(p) for d in ("jsonpathpy", "tests") for p in pathlib.Path(d).rglob("*.py") if (banned.search(text := p.read_text()) or (p.parts[0] != "tests" and dynamic.search(text)))]
         for path in found:
             print(f"{path}: imports a JSONPath library or subprocess; in the parser it would do the work, in a test it would give the answers")
         sys.exit(1 if found else 0)

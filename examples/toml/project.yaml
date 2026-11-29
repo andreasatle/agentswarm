@@ -37,7 +37,8 @@ checks:
       - |
         import pathlib, re, sys
         banned = re.compile(r"^\s*(import|from)\s+(tomllib|tomli|tomlkit|toml|pytoml|rtoml|qtoml)\b", re.M)
-        found = [str(p) for p in pathlib.Path("tomlparse").rglob("*.py") if banned.search(p.read_text())]
+        dynamic = re.compile(r"\b(importlib|__import__|exec|eval)\b")  # an import the line check can't see
+        found = [str(p) for p in pathlib.Path("tomlparse").rglob("*.py") if (banned.search(text := p.read_text()) or (p.parts[0] != "tests" and dynamic.search(text)))]
         for path in found:
             print(f"{path}: imports a TOML library; write the parser yourself, with the standard library otherwise")
         sys.exit(1 if found else 0)
