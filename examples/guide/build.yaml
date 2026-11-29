@@ -9,6 +9,7 @@
 # The same guide reviewed by one broad reviewer instead is the baseline at equal cost (examples/guide/baseline.yaml).
 project: guide
 domain: document
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A guide that lets a newcomer understand what each paper in sources/ set out to do, how, and what it found, and
   how the papers relate, as docs/brief.md describes it; every fact from the papers, cited.

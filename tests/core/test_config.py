@@ -243,7 +243,7 @@ class TestModelOverride:
         model.write_text("model: 'anthropic:claude-haiku-4-5'\nmax_tokens: 100\n")
         config = tmp_path / "project.yaml"
         config.write_text(
-            "project: p\ndomain: software\nnorth_star: n\nlevels: [raw, experimental]\n"
+            "project: p\ndomain: software\nnorth_star: n\nlevels: [raw, experimental]\nlocal_only: false\n"
             "models: {small: {model: 'ollama:x'}, large: {model: 'ollama:y'}}\n"
             "teams: [{use: executor, watches: raw, model_tiers: [small, large]}]\n"
             "gates: [{from: raw, to: experimental}]\n"
@@ -256,4 +256,49 @@ class TestModelOverride:
         }
         monkeypatch.setenv(ModelOverride.VARIABLE, str(tmp_path / "missing.yaml"))
         with pytest.raises(ValueError, match="no such file"):
+            ProjectConfig.load(config)
+
+
+class TestLocalOnly:
+    def test_a_model_is_local_when_served_on_this_machine(self) -> None:
+        assert ModelConfig(model="ollama:qwen3-coder:30b").local
+        assert ModelConfig(model="openai:qwen", base_url="http://localhost:8080/v1").local
+        assert not ModelConfig(model="ollama:qwen", base_url="http://gpu-box:11434").local
+        assert not ModelConfig(model="anthropic:claude-haiku-5-5").local
+        assert not ModelConfig(model="openai:qwen/qwen3-coder", base_url="https://openrouter.ai/api/v1").local
+
+    def test_a_project_is_local_unless_its_config_opts_out(self) -> None:
+        local = {"small": {"model": "ollama:qwen3-coder:30b"}}
+        assert ProjectConfig.model_validate(Configs.minimal(models=local)).local_only  # on by default
+        remote = local | {"large": {"model": "anthropic:claude-haiku-5-5"}}
+        with pytest.raises(ValidationError, match="not served on this machine"):
+            ProjectConfig.model_validate(Configs.minimal(models=remote))
+        assert not ProjectConfig.model_validate(Configs.minimal(models=remote, local_only=False)).local_only
+
+    def test_an_entry_point_meant_to_pay_opts_in_by_itself(self, tmp_path: Path) -> None:
+        config = tmp_path / "project.yaml"
+        config.write_text(
+            "project: p\ndomain: software\nnorth_star: n\nlevels: [raw, experimental]\n"
+            "models: {small: {model: 'anthropic:claude-haiku-5-5'}}\n"
+            "teams: [{use: executor, watches: raw, model_tiers: [small]}]\n"
+            "gates: [{from: raw, to: experimental}]\n"
+        )
+        with pytest.raises(ValueError, match="not served on this machine"):
+            ProjectConfig.load(config)
+        assert not ProjectConfig.load(config, hosted=True).local_only
+
+    def test_the_model_override_cant_slip_a_remote_model_in(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        model = tmp_path / "haiku.yaml"
+        model.write_text("model: 'anthropic:claude-haiku-5-5'\n")
+        config = tmp_path / "project.yaml"
+        config.write_text(
+            "project: p\ndomain: software\nnorth_star: n\nlevels: [raw, experimental]\n"
+            "models: {small: {model: 'ollama:x'}}\n"
+            "teams: [{use: executor, watches: raw, model_tiers: [small]}]\n"
+            "gates: [{from: raw, to: experimental}]\n"
+        )
+        monkeypatch.setenv(ModelOverride.VARIABLE, str(model))
+        with pytest.raises(ValueError, match="not served on this machine"):
             ProjectConfig.load(config)

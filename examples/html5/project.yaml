@@ -13,6 +13,7 @@
 # a time; the ratchet gate merges a change only if more tests pass and no acceptance test breaks.
 project: html5
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   An HTML parser in pure Python, as the HTML standard specifies parsing: the package htmlparse, whose
   parse(html) and parse_fragment(html, context) build exactly the tree the standard's tokenizer and tree

@@ -5,6 +5,7 @@
 #     --root ~/agentswarm-runs/open-coders/toml-<model> --max-rounds 200
 project: toml-open
 domain: software
+local_only: false  # AGENTSWARM_MODEL puts a hosted model in (local_only is on by default)
 north_star: >-
   A TOML 1.0.0 parser in pure Python: the package tomlparse, whose loads(document) returns the same Python values
   as the standard library's tomllib and raises TOMLDecodeError for every invalid document. Done when every test

@@ -206,6 +206,16 @@ class ModelConfig(Strict):
     def provider(self) -> str:
         return self.model.split(":", 1)[0]
 
+    LOCAL_HOSTS: ClassVar[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1"})
+
+    @property
+    def local(self) -> bool:
+        """Served on this machine: Ollama without a remote `base_url`, or any provider at a localhost URL (an
+        OpenAI-compatible llama.cpp or LM Studio server, say)."""
+        if self.base_url is None:
+            return self.provider == "ollama"
+        return urllib.parse.urlparse(self.base_url).hostname in self.LOCAL_HOSTS
+
     @property
     def account(self) -> str:
         """Who bills for it: the host of `base_url` (openrouter.ai), else the provider (anthropic)."""
@@ -529,6 +539,11 @@ class ProjectConfig(Strict):
     review: ReviewConfig | None = None  # reviewers attack a finished document until nothing new is found
     specify: SpecifyConfig | None = None  # the specification drafted from the goal, before the building
     brief: BriefConfig | None = None  # a document's brief and outline drafted from the goal, before writing
+    # Every model served on this machine, refused at load otherwise (the user, 2026-11-29: the framework
+    # works with any provider, "but I want to be sure that my runs are local"). On by default, so forgetting
+    # it keeps a run local ("a flag to prevent something is doomed to be forgotten"); a config that may pay
+    # for hosted models says `local_only: false`, and an entry point meant to pay (the studio) opts in itself.
+    local_only: bool = True
 
     @model_validator(mode="before")
     @classmethod
@@ -640,21 +655,37 @@ class ProjectConfig(Strict):
                 "sign-offs, hard checks and people (see docs/BACKLOG.md)"
             )
 
+    @model_validator(mode="after")
+    def _local_when_asked(self) -> Self:
+        self.assert_local()
+        return self
+
+    def assert_local(self) -> None:
+        """With `local_only`, refuse any model not served on this machine (also after `AGENTSWARM_MODEL`)."""
+        remote = sorted(f"{name} ({m.model})" for name, m in self.models.items() if not m.local)
+        if self.local_only and remote:
+            raise ValueError(f"local_only is set, but these models are not served on this machine: {remote}")
+
     def gate_from(self, level: Level) -> GateConfig | None:
         return next((g for g in self.gates if g.from_level == level), None)
 
     @classmethod
-    def load(cls, path: Path) -> Self:
+    def load(cls, path: Path, hosted: bool = False) -> Self:
         """Load a config file. Relative `seed` and routing `ledger` paths are resolved against its folder.
 
         With `AGENTSWARM_MODEL` set, every model the config names is replaced by that one (`ModelOverride`).
+        `hosted` is for entry points meant to use hosted models (the studio's documents): their configs need
+        no `local_only: false` of their own.
         """
         text = path.read_text()
-        raw = yaml.safe_load(text)
+        raw: object = yaml.safe_load(text)
+        if hosted and isinstance(raw, dict):
+            raw = {"local_only": False, **cast(dict[str, object], raw)}
         config = cls.model_validate(raw)
         override = ModelOverride.from_env()
         if override is not None:
             config = config.model_copy(update={"models": {name: override for name in config.models}})
+            config.assert_local()  # a copy skips the validators
         base = path.parent
         if config.seed is not None and not config.seed.is_absolute():
             seed = (base / config.seed.expanduser()).resolve()

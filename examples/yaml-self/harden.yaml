@@ -5,6 +5,7 @@
 #   uv run agentswarm run examples/yaml-self/harden.yaml --root ~/agentswarm-runs/yaml-self --max-rounds 400
 project: yaml-self
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A YAML 1.2 parser in pure Python: the package yamlpy, whose events(text) gives the parser's events in the
   notation of docs/event-notation.md, whose load_all(text) gives every document as plain values (YAML 1.2's core

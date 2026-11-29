@@ -7,6 +7,7 @@
 # The finished document is in levels/reviewed/sections/ under the root.
 project: {project}
 domain: document
+local_only: false  # hosted models: a document project pays for them (the studio opts in by itself as well)
 north_star: {north_star}  # quoted: a goal of several lines stays one string
 seed: seed
 levels: [draft, reviewed]

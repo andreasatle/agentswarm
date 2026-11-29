@@ -44,7 +44,7 @@ class ConfigFiles:
             return None
         kept = self._read.get(path)
         if kept is None or kept[0] != changed:
-            kept = (changed, ProjectConfig.load(path))
+            kept = (changed, ProjectConfig.load(path, hosted=True))
             self._read[path] = kept
         return kept[1]
 

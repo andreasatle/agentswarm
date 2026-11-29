@@ -8,6 +8,7 @@
 #     --task "Implement the TOML 1.0.0 parser in tomlparse, as docs/toml-v1.0.0.md specifies it"
 project: toml-self
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A TOML 1.0.0 parser in pure Python: the package tomlparse, whose loads(document) takes a str, or bytes in
   UTF-8 (invalid UTF-8 raises TOMLDecodeError), returns the same Python values as the standard library's

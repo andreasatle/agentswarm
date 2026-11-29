@@ -2,6 +2,7 @@
 # Haiku builds against them and can't change them. The same builder as haiku-alone, so any difference is the tests.
 project: inventory
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: A small, reliable inventory tool with a Python API and a command line.
 seed: ../../inventory/seed
 levels: [raw, experimental]

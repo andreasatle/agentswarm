@@ -9,6 +9,7 @@
 # a time; the ratchet gate merges a change only if more tests pass and no acceptance test breaks.
 project: toml
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A TOML 1.0.0 parser in pure Python: the package tomlparse, whose loads(document) returns the same Python values
   as the standard library's tomllib and raises TOMLDecodeError for every invalid document. Done when every test

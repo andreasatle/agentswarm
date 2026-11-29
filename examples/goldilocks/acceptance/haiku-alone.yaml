@@ -1,6 +1,7 @@
 # Acceptance experiment, setup "haiku-alone": Claude Haiku builds and writes its own tests. The baseline.
 project: inventory
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: A small, reliable inventory tool with a Python API and a command line.
 seed: ../../inventory/seed
 levels: [raw, experimental]

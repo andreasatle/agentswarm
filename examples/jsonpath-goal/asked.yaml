@@ -6,6 +6,7 @@
 #     --task "Implement JSONPath in jsonpathpy, as docs/spec.md specifies it"
 project: jsonpath-asked
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A JSONPath query engine in pure Python, as the 2024 IETF standard defines JSONPath: the package jsonpathpy,
   whose query(selector, document) returns the values of the nodes a query selects from a parsed JSON document, and

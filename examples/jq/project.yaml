@@ -10,6 +10,7 @@
 # a time; the ratchet gate merges a change only if more tests pass and no acceptance test breaks.
 project: jq
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A jq 1.7.1 interpreter in pure Python: the package jqpy, whose Program(source) compiles a jq program (JqError
   where jq rejects it) and whose run(text) yields exactly the outputs jq gives for that JSON input. Done when

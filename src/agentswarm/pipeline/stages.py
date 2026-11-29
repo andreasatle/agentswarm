@@ -285,7 +285,7 @@ class ProjectStage:
         revision it paid for (local-coding-models, 2026-11-27: "won't fit ($5.59 of $5.62 ...)" at $5.98 of
         $7.00)."""
         left = max(run.request.budget - self._spending.spent(run), 0.0)
-        return ProjectConfig.load(self.capped(run.project / "project.yaml", run, left))
+        return ProjectConfig.load(self.capped(run.project / "project.yaml", run, left), hosted=True)
 
     def today(self, run: DocumentRun) -> float:
         limits = SpendLimits.load()
@@ -306,10 +306,10 @@ class ProjectStage:
 
     def validate(self, path: Path) -> None:
         """Every team and judge the configuration names is one this stage can build."""
-        Project.validate(ProjectConfig.load(path), ProjectServices(teams=self._catalog))
+        Project.validate(ProjectConfig.load(path, hosted=True), ProjectServices(teams=self._catalog))
 
     def run(self, run: DocumentRun, path: Path, before: Callable[[Project], None] | None = None) -> Written:
-        config = ProjectConfig.load(path)
+        config = ProjectConfig.load(path, hosted=True)
         project = Project.open(config, run.board, ProjectServices(teams=self._catalog))
         try:
             if before is not None:
@@ -327,7 +327,7 @@ class ProjectStage:
         return Written(document=document, sections=sections, failed=failed, held=held)
 
     def settle(self, run: DocumentRun, choice: Choice) -> None:
-        config = ProjectConfig.load(run.project / "project.yaml")
+        config = ProjectConfig.load(run.project / "project.yaml", hosted=True)
         project = Project.open(config, run.board, ProjectServices(teams=self._catalog))
         try:
             queue = Escalations(project.board, None)

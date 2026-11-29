@@ -6,6 +6,7 @@
 # spent 90% of the tokens and found nothing (phase-8-goldilocks.md); they return where a check shows they find bugs.
 project: inventory
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: A small, reliable inventory tool with a Python API and a command line.
 seed: ../../inventory/seed
 levels: [raw, experimental]

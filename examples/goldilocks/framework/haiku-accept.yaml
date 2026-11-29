@@ -2,6 +2,7 @@
 # acceptance tests, Haiku builds against them. The baseline swarm-haiku must beat; a rerun also shows run-to-run spread.
 project: inventory
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: A small, reliable inventory tool with a Python API and a command line.
 seed: ../../inventory/seed
 levels: [raw, experimental]

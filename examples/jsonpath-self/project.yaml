@@ -10,6 +10,7 @@
 #     --task "Implement JSONPath in jsonpathpy, as RFC 9535 in docs/rfc9535.txt specifies it"
 project: jsonpath-self
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   JSONPath as RFC 9535 specifies it, in pure Python: the package jsonpathpy, whose query(selector, document)
   returns the values of the nodes the query selects from a parsed JSON document, in the order the RFC gives them,

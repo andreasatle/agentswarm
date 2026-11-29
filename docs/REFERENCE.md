@@ -104,6 +104,7 @@ One YAML file per project, validated into `ProjectConfig` when loaded. Unknown k
 | `levels` | list of names | required (or preset) | At least two, unique. |
 | `seed` | path | none | A directory whose files form the first commit; relative to the config file. |
 | `sandbox` | see below | Docker | |
+| `local_only` | true or false | true | Every model must be served on this machine (Ollama, or any provider at a localhost URL); a config naming another, or an `AGENTSWARM_MODEL` override that does, is refused at load. On by default, so a forgotten setting keeps a run local: a config that may pay for hosted models says `false`. The studio's document runs opt in by themselves. Jev is not a model here and stays allowed. |
 | `models` | name → model | `{}` | |
 | `checks` | name → check | `{}` | |
 | `teams` | list | `[]` | Each `use` at most once. |

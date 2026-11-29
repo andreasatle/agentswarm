@@ -6,6 +6,7 @@
 #       --extra ~/agentswarm-data/commonmark/held_out
 project: commonmark
 domain: software
+local_only: false  # hosted models, paid: opted in here (local_only is on by default)
 north_star: >-
   A CommonMark-compliant Markdown to HTML converter in pure Python: the package mdconv, whose to_html(markdown)
   returns exactly the HTML the CommonMark spec's examples show. Done when every example passes.
