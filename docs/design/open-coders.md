@@ -17,7 +17,7 @@ Held-out tests by kind, read from each run's experimental level. The valid docum
 |---|---|---|---|---|---|
 | qwen3-coder-next | 80B MoE, 3B active (~64 GB) | 19 | 77 | $1.49 | 52 min |
 | qwen3.5-27b | 27B dense (fits 24 GB) | 16 | 57 | $1.46 | 52 min |
-| qwen3-coder-480b | 480B MoE, 35B active | 14 | 0 | $0.43 | 12 min, then rate limited |
+| qwen3-coder-480b | 480B MoE, 35B active | 16 | 0 | $1.34 | rate limited three times |
 | qwen3.5-35b-a3b | 35B MoE, 3B active (fits 24 GB) | 6 | 78 | $1.48 | 40 min |
 | qwen3-coder-30b-a3b | 30B MoE, 3B active (fits 24 GB) | 6 | 3 | $1.50 | 3 h 50 min |
 | gpt-oss-120b | 117B MoE, 5B active (~80 GB) | 3 | 88 | $1.49 | 41 min |
@@ -27,7 +27,7 @@ Held-out tests by kind, read from each run's experimental level. The valid docum
 - **qwen3-coder-30b** is the model of the October local run (18 of 124 held out after 22.5 hours). Hosted, it read files 2,245 times against 62 edits: at this size it explores far more than it codes. Its first run (7 of 124) looped until the money ran out; the stop added in f996b6b ended 18 runaway attempts in the second run.
 - **qwen3.5-122b** made no progress with reasoning on (its provider refuses a required tool call in thinking mode) or off (it kept repeating calls until stopped, at about $0.30 a call).
 - **glm-4.5-air** answered only with empty replies, reasoning on or off, and streams that broke in the provider; no result.
-- **qwen3-coder-480b** was cut off twice by its only provider's shared rate limit (DeepInfra); its 14 valid documents for $0.43 make it the most productive per dollar, so it is retried.
+- **qwen3-coder-480b** was cut off three times by its only provider's shared rate limit (DeepInfra); resumed twice, it reached 16 valid documents for $1.34 before the limit stopped it again.
 
 ## Findings about the measure
 
@@ -36,4 +36,4 @@ Held-out tests by kind, read from each run's experimental level. The valid docum
 
 ## What this says so far
 
-On a 24 GB machine, qwen3.5-27b (dense) is the best open coder measured (16 of 35 valid); the 3B-active MoE models that fit are much weaker at the same money. The best measured, qwen3-coder-next, needs roughly a 64 GB machine. Open: qwen3-coder-480b's full $1.50, then step 3 (JSONPath) for the best three or four, and local runs of the models that fit, to measure speed on this machine.
+On a 24 GB machine, qwen3.5-27b (dense) is the best open coder measured (16 of 35 valid); the 3B-active MoE models that fit are much weaker at the same money. The best measured, qwen3-coder-next, needs roughly a 64 GB machine. Open: step 3 (JSONPath) for the best three or four, and local runs of the models that fit, to measure speed on this machine.
