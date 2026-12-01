@@ -29,6 +29,10 @@ Held-out tests by kind, read from each run's experimental level. The valid docum
 - **glm-4.5-air** answered only with empty replies, reasoning on or off, and streams that broke in the provider; no result.
 - **qwen3-coder-480b** was cut off three times by its only provider's shared rate limit (DeepInfra); resumed twice, it reached 16 valid documents for $1.34 before the limit stopped it again.
 
+## Local, with time instead of money (2026-12-01)
+
+qwen3-coder-30b on this machine (M4 Pro, 24 GB, Ollama at 32k context, partly on the CPU), free, with the code before the stop of f996b6b: started 2026-11-29, stopped by the user after 57 hours with work left. It parsed **28 of 35 valid documents** (rejecting 1 of 89 invalid ones) and passed 135 of 555 visible tests, with an honest 699-line parser: 17 merges in 40 attempts. The same model hosted for $1.50 parsed 6, so the money cap, not the model, limited the hosted score; given days, the weakest coder that fits beat every hosted model's $1.50 result. Equal money and equal time answer different questions: which model is best per dollar, and what a free machine finishes in a few nights.
+
 ## Findings about the measure
 
 1. **The held-out score rewarded rejecting everything.** 89 of the 124 held-out tests are invalid documents, so a parser that raises on every input passes them: gpt-oss-120b's 53-line parser, which knows only `true` and `false`, scored 91 of 124. Earlier partial TOML scores were inflated the same way (finished ones, at 100%, were not). Fixed in 2ca94de: `score.groups` tallies the held-out tests by kind, valid and invalid for TOML, and every run reports each.
@@ -36,4 +40,4 @@ Held-out tests by kind, read from each run's experimental level. The valid docum
 
 ## What this says so far
 
-On a 24 GB machine, qwen3.5-27b (dense) is the best open coder measured (16 of 35 valid); the 3B-active MoE models that fit are much weaker at the same money. The best measured, qwen3-coder-next, needs roughly a 64 GB machine. Open: step 3 (JSONPath) for the best three or four, and local runs of the models that fit, to measure speed on this machine.
+At equal money, qwen3.5-27b (dense) is the best open coder that fits 24 GB (16 of 35 valid), and the 3B-active MoE models that fit are much weaker. But time changes the picture: qwen3-coder-30b, run locally for free over two nights, reached 28 of 35. The best measured, qwen3-coder-next, needs roughly a 64 GB machine. Open: step 3 (JSONPath) for the best three or four, and local runs of the models that fit, to measure speed on this machine.
