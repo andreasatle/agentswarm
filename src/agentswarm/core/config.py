@@ -120,10 +120,26 @@ class JevConfig(Strict):
     timeout_s: float = Field(default=30.0, gt=0)
 
 
-class CheckConfig(Strict):
-    """A deterministic hard check: a command run in the sandbox on the artifact's files. Exit 0 passes."""
+class TutorialTarget(Strict):
+    """A tutorial check's repository: the document's code blocks run against it, in order, in its own sandbox
+    (gating/samples.py; docs/design/repo-tutorial.md)."""
 
-    command: tuple[str, ...] = Field(min_length=1)
+    repository: Path
+    commit: str  # the commit the tutorial is about, as its sources were taken
+    level: Level  # the level compared with: a change may not make fewer of its blocks pass than there
+    sections: str = "sections"  # the folder of the document's section files, read in name order
+    # Tutorials install things: the network on, uv and git at hand, no keys (sandbox-tutorial.Dockerfile)
+    sandbox: SandboxConfig = SandboxConfig(
+        image="agentswarm/sandbox-tutorial:3.13", network=True, memory="4g"
+    )
+    timeout_s: float = Field(default=900.0, gt=0)
+
+
+class CheckConfig(Strict):
+    """A deterministic hard check: a command run in the sandbox on the artifact's files. Exit 0 passes. Or,
+    with `tutorial`, the document's code blocks run against a repository instead of a command."""
+
+    command: tuple[str, ...] = ()
     timeout_s: float = 600.0
     kind: FindingKind = FindingKind.TEST_FAILURE  # the finding emitted when it fails
     # Exit codes meaning "ran, and found a problem" (pytest: 1). Any other non-zero exit, a timeout or a
@@ -140,6 +156,13 @@ class CheckConfig(Strict):
     # they stop passing or disappear; the rest are the producer's own, which it may rewrite or delete, though
     # none may fail. Empty: every test is protected.
     protected: tuple[str, ...] = ()
+    tutorial: TutorialTarget | None = None
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> Self:
+        if bool(self.command) == (self.tutorial is not None):
+            raise ValueError("a check has a command or a tutorial, one of the two")
+        return self
 
 
 class Threshold(Strict):
@@ -390,9 +413,12 @@ class ReviewConfig(Strict):
     max_model_calls: int = Field(default=30, gt=0)  # per review
     claims: ClaimsConfig | None = None  # how the `claims` perspective checks each cited statement
     whole: WholeConfig | None = None  # the `whole` perspective's red team
+    runs: str | None = None  # the `runs` perspective's tutorial check, a name in `checks`
 
     @model_validator(mode="after")
     def _claims_configured(self) -> Self:
+        if Perspective.RUNS in self.perspectives and self.runs is None:
+            raise ValueError("the `runs` perspective needs `runs:` (the tutorial check that runs the blocks)")
         if Perspective.CLAIMS in self.perspectives and self.claims is None:
             raise ValueError("the `claims` perspective needs `claims:` (the model that checks each claim)")
         if Perspective.WHOLE in self.perspectives and self.whole is None:

@@ -15,13 +15,13 @@ from pydantic import BaseModel, ConfigDict
 from agentswarm.control.escalations import Escalations
 from agentswarm.control.limits import SharedSpend
 from agentswarm.core.clock import SystemClock
-from agentswarm.core.config import ProjectConfig, SpendLimits
-from agentswarm.core.domain import ArtifactId, Resolution, Usage
+from agentswarm.core.config import ProjectConfig, SpendLimits, TutorialTarget
+from agentswarm.core.domain import ArtifactId, Level, Resolution, Usage
 from agentswarm.evaluation.citations import CitationAudit, Support
 from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceText
 from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, WebPage
 from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, RedTeamReport, SourceCheck
-from agentswarm.evaluation.repository import RepositorySources
+from agentswarm.evaluation.repository import RepositorySources, Snapshot
 from agentswarm.llm.models import ChatModels
 from agentswarm.llm.workers import LangChainWorkers, Worker
 from agentswarm.pipeline.page import PageRenderer
@@ -207,7 +207,35 @@ class ProjectStage:
                 Names.project(run),
                 policy.passages,
             ).write()
+            snapshot = Snapshot.load(run.sources)
+            if snapshot is not None:
+                self.tutorial(path, snapshot)
         return path
+
+    TUTORIAL = "tutorial"  # the check's name in a tutorial's project
+    CONVENTIONS = (
+        "The document is a tutorial for the repository in sources/: its shell and Python code blocks are "
+        "run, in order, from the repository's root in a clean sandbox with the network on and no API keys, "
+        "and a change that makes fewer of them pass is refused. Write blocks that run as given; put the line "
+        "`<!-- not run: why -->` just above a block the sandbox can't run (an API key, a GPU, a service), "
+        "and label output and file contents as `text` or their language, not as shell."
+    )
+
+    @classmethod
+    def tutorial(cls, path: Path, snapshot: Snapshot) -> None:
+        """A tutorial's project: its code blocks are a hard check for the writers and the gate, a ratchet
+        against the top level (docs/design/repo-tutorial.md, step 3)."""
+        config: dict[str, Any] = yaml.safe_load(path.read_text())
+        target = TutorialTarget(
+            repository=snapshot.repository, commit=snapshot.commit, level=Level(config["levels"][-1])
+        )
+        config["checks"][cls.TUTORIAL] = {"tutorial": target.model_dump(mode="json", exclude_defaults=True)}
+        for team in config["teams"]:
+            team["checks"] = [*team.get("checks", []), cls.TUTORIAL]
+            team["constraints"] = [*team.get("constraints", []), cls.CONVENTIONS]
+        for gate in config["gates"]:
+            gate["hard_checks"] = [*gate.get("hard_checks", []), cls.TUTORIAL]
+        path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
 
     def write(self, run: DocumentRun, policy: Policy, budget_left: float) -> Written:
         return self.run(run, self.capped(self.config(run, policy, budget_left), run, budget_left))
@@ -228,7 +256,13 @@ class ProjectStage:
             "referee": "referee",
             "finding_referee": "referee-fast",  # reasoning off for findings (docs/design/self-correction.md)
             # the document's red team every round (docs/design/outer-loop.md: precise, about $0.04 a round)
-            "perspectives": ["reader", "whole", *(["claims"] if short else [])],
+            "perspectives": [
+                "reader",
+                "whole",
+                *(["claims"] if short else []),
+                *(["runs"] if self.TUTORIAL in config["checks"] else []),
+            ],
+            **({"runs": self.TUTORIAL} if self.TUTORIAL in config["checks"] else {}),
             "claims": {"model": "haiku55"},
             "whole": {"model": RedTeamStage.MODEL},
             "quiet_rounds": 1,

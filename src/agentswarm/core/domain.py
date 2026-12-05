@@ -217,6 +217,7 @@ class Perspective(StrEnum):
     WHOLE = (
         "whole"  # the document's red team: flaws only the whole shows, each quoted (evaluation/redteam.py)
     )
+    RUNS = "runs"  # a tutorial's code blocks run against its repository: the first failing block (samples.py)
 
 
 type Focus = AttackFocus | Perspective  # what a campaign attacks a part for

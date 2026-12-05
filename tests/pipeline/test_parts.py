@@ -7,6 +7,7 @@ from agentswarm.cli import Cli
 from agentswarm.control.limits import SharedSpend
 from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import ProjectConfig, SpendLimits
+from agentswarm.core.domain import Perspective
 from agentswarm.evaluation.repository import Snapshot
 from agentswarm.pipeline.graph import DocumentPipeline
 from agentswarm.pipeline.page import PageRenderer
@@ -146,6 +147,29 @@ class TestProjectStage:
         # findings are ruled without reasoning, cited statements with it (docs/design/self-correction.md)
         config = ProjectConfig.load(reviewing)
         assert review.finding_referee == "referee-fast" and config.models["referee-fast"].thinking is False
+
+    def test_a_tutorials_blocks_check_the_writers_the_gate_and_the_review(self, tmp_path: Path) -> None:
+        repo = tmp_path / "demo"
+        repo.mkdir()
+        (repo / "main.py").write_text("print('hi')\n")
+        git = Git()
+        for args in (("init", "-q"), ("add", "."), ("commit", "-qm", "first")):
+            git.run(repo, *args)
+        request = RunRequest(
+            name="demo", topic="a tutorial", reader="a developer", budget=1.0, repository=repo
+        )
+        folder = DocumentRun(request=request, folder=tmp_path / "run")
+        SourceStage().find(folder, Policy.load())
+        stage = ProjectStage(Ledger())
+        written = stage.config(folder, Policy.load(), 1.0)
+        stage.validate(written)
+        config = ProjectConfig.load(written)
+        target = config.checks[ProjectStage.TUTORIAL].tutorial
+        assert target is not None and target.repository == repo.resolve() and target.level == "reviewed"
+        assert ProjectStage.TUTORIAL in config.teams[0].checks
+        assert ProjectStage.TUTORIAL in config.gates[0].hard_checks
+        review = ProjectConfig.load(stage.reviewing(folder, Policy.load(), 1.0)).review
+        assert review is not None and Perspective.RUNS in review.perspectives and review.runs == "tutorial"
 
     def test_the_audit_is_capped_by_the_budget_left_now_not_the_writings(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

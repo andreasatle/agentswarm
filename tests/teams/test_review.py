@@ -20,11 +20,15 @@ from agentswarm.core.domain import (
 )
 from agentswarm.evaluation.citations import CitationAnswer, CitationRequest, Support
 from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, Finding, Findings, FlawKind
+from agentswarm.gating.checks import TutorialCheck
+from agentswarm.gating.samples import TutorialRun
 from agentswarm.llm.workers import FakeWorker, Step, Toolbox
 from agentswarm.teams.claims import ClaimChecker, ClaimVerdict, WholeParts
 from agentswarm.teams.referee import FindingAnswer, FindingRequest, FindingRulings, Referee
 from agentswarm.teams.review import Evidence, ReviewCampaign, ReviewFinding, ReviewFindings, ReviewRequest
+from agentswarm.workspace.sandbox import LocalSandbox
 from tests.support.harness import Harness
+from tests.support.tutorial import TutorialRepository
 
 SECTION = "## Tagging\n\nThe tagger reaches 99% accuracy [@p1].\nIt was trained on one million words [@p1].\n"
 SOURCE = "# Tagging with Little Data\n\n## Results\n\nThe tagger reaches 97.1% accuracy on the test set.\n"
@@ -66,11 +70,13 @@ class Review:
         max_rounds: int | None = None,
         finding_referee: list[Step[BaseModel]] | None = None,  # its own referee for findings, when given
         red_team: list[Step[BaseModel]] | None = None,  # the red team's script, for `whole`
+        tutorial: TutorialCheck | None = None,  # runs the blocks, for `runs`
+        section: str = SECTION,
     ) -> None:
         tmp_path.mkdir(parents=True, exist_ok=True)
         self.h = Harness(tmp_path)
         level = self.h.repository.checkout_level(Harness.LADDER.base)
-        level.write("sections/01-tagging.md", SECTION)
+        level.write("sections/01-tagging.md", section)
         level.write("sections/.gitkeep", "")
         level.write("sources/p1.md", SOURCE)
         level.write("docs/brief.md", BRIEF)
@@ -90,6 +96,7 @@ class Review:
             claims=claims,
             max_rounds=max_rounds,
             whole=whole,
+            runs="tutorial" if tutorial is not None else None,
         )
         self.campaign = ReviewCampaign(
             config,
@@ -105,6 +112,7 @@ class Review:
             if finding_referee is not None
             else None,
             red_team=DocumentRedTeam(self.red_team) if red_team is not None else None,
+            tutorial=tutorial,
         )
 
     def events(self) -> list[Event]:
@@ -249,6 +257,34 @@ class TestWhole:
     def test_the_whole_perspective_needs_a_red_team_model(self) -> None:
         with pytest.raises(ValueError, match="whole"):
             ReviewConfig(model="rev", referee="ref", perspectives=(Perspective.WHOLE,))
+
+
+class TestRuns:
+    async def test_the_block_that_stops_the_run_is_a_task_for_its_section_without_a_referee(
+        self, tmp_path: Path
+    ) -> None:
+        target = TutorialRepository.target(tmp_path / "target")
+        section = "## Use\n\n```bash\ncat data.txt\n```\n\n```bash\ncat missing.txt\n```\n"
+        tutorial = TutorialCheck("tutorial", target, TutorialRun(LocalSandbox(), 60, scratch=tmp_path))
+        r = Review(
+            tmp_path / "project",
+            [],
+            [],
+            perspectives=(Perspective.RUNS,),
+            max_rounds=1,
+            tutorial=tutorial,
+            section=section,
+        )
+        assert await r.campaign.step() == 1
+        attacked = r.attacked()
+        assert (attacked.focus, attacked.confirmed) == ("runs", 1)
+        assert "block 2" in attacked.findings[0].claim and "missing.txt" in attacked.findings[0].claim
+        assert attacked.findings[0].quotes == ("cat missing.txt",)
+        assert not r.referee.calls and not r.reviewer.calls  # demonstrated, not argued
+
+    def test_the_runs_perspective_needs_a_tutorial_check(self) -> None:
+        with pytest.raises(ValueError, match="runs"):
+            ReviewConfig(model="rev", referee="ref", perspectives=(Perspective.RUNS,))
 
 
 class TestFailures:

@@ -10,12 +10,13 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from agentswarm.core.config import CheckConfig
+from agentswarm.core.config import CheckConfig, TutorialTarget
 from agentswarm.core.domain import ArtifactContext, FindingKind, Level
 from agentswarm.gating.harness import TestHarness
 from agentswarm.gating.ratchet import Outcomes, Progress, UnusableTestRun
-from agentswarm.workspace.git import Git, GitError
-from agentswarm.workspace.sandbox import Sandbox, SandboxResult
+from agentswarm.gating.samples import MarkdownBlocks, TutorialReport, TutorialRun
+from agentswarm.workspace.git import Commit, Git, GitError
+from agentswarm.workspace.sandbox import Sandbox, Sandboxes, SandboxResult
 
 
 class Frozen(BaseModel):
@@ -121,6 +122,8 @@ class CheckSet:
     def check(self, name: str) -> HardCheck:
         """The named check: a ratchet when its configuration names a level, else a plain command."""
         config = self._configs[name]
+        if config.tutorial is not None:
+            return TutorialCheck(name, config.tutorial)
         if config.ratchet is not None:
             return RatchetCheck(name, config, config.ratchet, self._sandbox)
         return self.command(name)
@@ -256,3 +259,78 @@ class RatchetCheck:
         if found is not None:
             self._known[commit] = found
         return found
+
+
+class TutorialCheck:
+    """The hard check of a tutorial written as a document project: its sections' code blocks, in reading
+    order, run against the repository it is about. It is a ratchet: a change passes when no fewer blocks
+    pass than on the level it is compared with, so a revision can't break what ran, and every fix moves the
+    run past the block that stopped it. A writer's change that fails it gets the report: which block failed,
+    in which section file, with the error. It never reports `done`: blocks that all pass say nothing about
+    whether a writer's section is written, and `done` would let the writer skip its task."""
+
+    def __init__(
+        self, name: str, target: TutorialTarget, run: TutorialRun | None = None, git: Git | None = None
+    ) -> None:
+        self._name = name
+        self._target = target
+        self._run = run or TutorialRun(Sandboxes.build(target.sandbox), target.timeout_s)
+        self._git = git or Git()
+        self._known: dict[str, TutorialReport] = {}  # the level's report, per commit
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def kind(self) -> FindingKind:
+        return FindingKind.TEST_FAILURE
+
+    def report(self, cwd: Path) -> TutorialReport:
+        """The sections in `cwd`, run."""
+        folder = cwd / self._target.sections
+        files = (
+            sorted(p for p in folder.glob("*.md") if not p.name.startswith(".")) if folder.is_dir() else []
+        )
+        return self.run_files([(f"{self._target.sections}/{p.name}", p.read_text()) for p in files])
+
+    def report_at(self, cwd: Path, commit: str) -> TutorialReport:
+        """The sections as they are at `commit` of the project, run once per commit."""
+        if commit not in self._known:
+            at = Commit(cwd, commit, self._git)
+            folder = f"{self._target.sections}/"
+            files = [
+                f
+                for f in at.files()
+                if f.startswith(folder)
+                and f.endswith(".md")
+                and "/" not in f.removeprefix(folder)
+                and not f.removeprefix(folder).startswith(".")
+            ]
+            self._known[commit] = self.run_files([(f, at.read(f)) for f in files])
+        return self._known[commit]
+
+    def run_files(self, files: Sequence[tuple[str, str]]) -> TutorialReport:
+        blocks = MarkdownBlocks.document(files)
+        return self._run.run_blocks(blocks, "the document", self._target.repository, self._target.commit)
+
+    def run(self, cwd: Path) -> CheckResult:
+        try:
+            base = self._git.run(cwd, "merge-base", "HEAD", self._target.level)
+        except GitError as error:
+            return CheckResult(name=self._name, status=CheckStatus.ERROR, output=f"no merge base: {error}")
+        before = self.report_at(cwd, base)
+        now = self.report(cwd)
+        if now.timed_out and not before.timed_out:
+            return CheckResult(name=self._name, status=CheckStatus.ERROR, output=f"timed out\n{now.render()}")
+        kept = now.passing >= before.passing
+        summary = (
+            f"{now.passing} of {now.runnable} runnable blocks pass, against {before.passing} on "
+            f"{self._target.level}: "
+            + ("none lost" if kept else "fewer than before, so the change is refused")
+        )
+        return CheckResult(
+            name=self._name,
+            status=CheckStatus.PASSED if kept else CheckStatus.FAILED,
+            output=f"{summary}\n{now.render()}"[-CommandCheck.OUTPUT_LIMIT :],
+        )

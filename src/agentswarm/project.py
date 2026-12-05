@@ -26,7 +26,7 @@ from agentswarm.core.domain import Artifact, Level, OverBudget, ProjectId, TeamN
 from agentswarm.evaluation.questions import HiddenQuestions, QuestionProgress, QuestionScore
 from agentswarm.evaluation.redteam import DocumentRedTeam
 from agentswarm.evaluation.score import Measure, Progress
-from agentswarm.gating.checks import CheckSet, CommandCheck, RatchetCheck
+from agentswarm.gating.checks import CheckSet, CommandCheck, RatchetCheck, TutorialCheck
 from agentswarm.gating.gate import Gate
 from agentswarm.gating.join import JoinPromoter
 from agentswarm.gating.promotion import Promoter, PromotionLoop
@@ -353,6 +353,9 @@ class Project:
                 reviewing.model, reviewing.max_model_calls, metered("reviewer", reviewing.model)
             )
             judge = workers.worker(reviewing.referee, 3, metered("referee", reviewing.referee))
+            runs = checks.check(reviewing.runs) if reviewing.runs is not None else None
+            if runs is not None and not isinstance(runs, TutorialCheck):
+                raise ValueError(f"review.runs names {reviewing.runs}, which isn't a tutorial check")
             campaigns.append(
                 ReviewCampaign(
                     reviewing,
@@ -372,6 +375,7 @@ class Project:
                     )
                     if reviewing.whole is not None
                     else None,
+                    runs,
                 )
             )
         return cls(

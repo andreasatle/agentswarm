@@ -12,7 +12,7 @@ same reviewer meets the section again, and the referee's rejections are shown so
 
 import asyncio
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,6 +37,8 @@ from agentswarm.core.domain import (
 from agentswarm.evaluation.citations import CitationRequest, Support
 from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, FlawKind, RedTeamReport
 from agentswarm.evaluation.score import Measure
+from agentswarm.gating.checks import TutorialCheck
+from agentswarm.gating.samples import BlockOutcome, TutorialReport
 from agentswarm.llm.workers import Worker, WorkerError
 from agentswarm.teams.analyzer import Quotes
 from agentswarm.teams.campaign import Campaign, Part
@@ -151,6 +153,10 @@ document is finished as far as its writer knows. Find what is wrong with this se
             "exist, something promised and not delivered, a repetition, a contradiction, a wrong derivation "
             "or number. The passage is quoted from this section."
         ),
+        Perspective.RUNS: (
+            "Runs. The document's code blocks, run in order against the repository it is about: the block "
+            "that stopped the run, with its error."
+        ),
     }
     # Quotes the evidence must hold, at least: (from the document's sections, from the sources)
     NEEDS: ClassVar[dict[Perspective, tuple[int, int]]] = {
@@ -161,6 +167,7 @@ document is finished as far as its writer knows. Find what is wrong with this se
         Perspective.GENERAL: (1, 0),
         Perspective.CLAIMS: (1, 0),
         Perspective.WHOLE: (1, 0),
+        Perspective.RUNS: (1, 0),
     }
 
     def __init__(
@@ -179,8 +186,12 @@ document is finished as far as its writer knows. Find what is wrong with this se
         finding_referee: Referee
         | None = None,  # rules on findings that aren't cited statements; None: referee
         red_team: DocumentRedTeam | None = None,  # attacks the whole document, for the `whole` perspective
+        tutorial: TutorialCheck | None = None,  # runs the document's code blocks, for the `runs` perspective
     ) -> None:
         self._red_team = red_team
+        self._tutorial = tutorial
+        # one run of the document's blocks a round, shared by its sections: keyed by the commit run
+        self._runs: dict[str, asyncio.Task[TutorialReport]] = {}
         # one attack on the whole document a round, shared by its sections: keyed by the commit attacked
         self._whole: dict[str, asyncio.Task[RedTeamReport]] = {}
         super().__init__(board, repository, ladder, config.quiet_rounds, budget, progress, config.max_rounds)
@@ -258,6 +269,8 @@ document is finished as far as its writer knows. Find what is wrong with this se
                 failed=failed,
             )
 
+        if focus is Perspective.RUNS:
+            return await self.run_findings(worktree, tip, part, views, attacked)
         cited: dict[str, CitationRequest] = {}  # for `claims`: each flagged line with the text it cites
         unplaced: tuple[str, ...] = ()  # for `whole`: findings no section holds, shown, not fixed
         try:
@@ -354,6 +367,55 @@ document is finished as far as its writer knows. Find what is wrong with this se
                 Sized(artifact=task, fits=True)
             )  # one section's revision: the writer tries it whole
         return [*events, attacked(len(found), tasks, dropped, findings, rejections)]
+
+    async def run_findings(
+        self,
+        worktree: Worktree,
+        tip: str,
+        part: Part,
+        views: BoardViews,
+        attacked: Callable[..., Attacked],
+    ) -> list[Event]:
+        """The document's blocks run once a round; the block that stopped the run is a finding for the
+        section holding it. No referee rules on it: the failure is demonstrated, not argued."""
+        if self._tutorial is None:
+            return [attacked(0, (), ("the `runs` perspective has no tutorial check",), failed=True)]
+        if tip not in self._runs:
+            self._runs[tip] = asyncio.create_task(asyncio.to_thread(self._tutorial.report, worktree.path))
+        report = await self._runs[tip]
+        failed = report.failure
+        if failed is None or failed.block.file != part.title:
+            return [attacked(0, (), ())]
+        finding = self.run_finding(failed, report)
+        task = self.fix_findings(part.title, [finding], Perspective.RUNS)
+        events: list[Event] = []
+        assigned = self.assignment(part.title, views)
+        if assigned is not None:
+            events.append(SectionAssigned(artifact=task, path=part.title, section=assigned.section))
+        events.append(Sized(artifact=task, fits=True))
+        claim = AttackFinding(
+            task=task, claim=finding.problem, quotes=tuple(e.quote for e in finding.evidence)
+        )
+        return [*events, attacked(1, (task,), (), (claim,))]
+
+    @staticmethod
+    def run_finding(failed: BlockOutcome, report: TutorialReport) -> ReviewFinding:
+        block = failed.block
+        first = next((line for line in block.text.splitlines() if line.strip()), block.text)
+        return ReviewFinding(
+            title=f"code block {block.index} fails when run",
+            problem=(
+                f"Run in order from the repository's root in a clean sandbox, the document's blocks stop at "
+                f"block {block.index} ({block.kind}, line {block.line} of {block.file}); {report.passing} of "
+                f"{report.runnable} runnable blocks passed. Its output ends: {failed.output or '(nothing)'}"
+            ),
+            fix=(
+                "Make the block run: correct the command or code against the repository's files, or the step "
+                "before it that it depends on. A block the sandbox can't run (it needs an API key, a GPU, a "
+                "service) gets the line `<!-- not run: why -->` just above it instead."
+            ),
+            evidence=(Evidence(file=block.file, quote=first.strip()),),
+        )
 
     CLAIM_CHECKER = "claim-checker"  # as the checker's spend is recorded (Project.claim_checker)
 

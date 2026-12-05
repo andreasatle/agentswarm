@@ -50,6 +50,7 @@ class CodeBlock(Frozen):
     line: int  # 1-based line of the opening fence
     section: str  # the nearest heading above it, "" before the first
     not_run: str | None = None  # the reason given in a `<!-- not run: ... -->` comment
+    file: str = ""  # the file it is in, for a document kept in several (a section file)
 
 
 class BlockStatus(StrEnum):
@@ -80,8 +81,17 @@ class TutorialReport(Frozen):
         return sum(1 for o in self.outcomes if o.status not in (BlockStatus.CONTENT, BlockStatus.MARKED))
 
     @property
+    def passing(self) -> int:
+        return self.count(BlockStatus.PASSED)
+
+    @property
     def passed(self) -> bool:
-        return self.count(BlockStatus.PASSED) == self.runnable
+        return self.passing == self.runnable
+
+    @property
+    def failure(self) -> BlockOutcome | None:
+        """The block that stopped the run, if one did."""
+        return next((o for o in self.outcomes if o.status is BlockStatus.FAILED), None)
 
     def render(self) -> str:
         lines = [
@@ -94,7 +104,11 @@ class TutorialReport(Frozen):
                 continue
             b = o.block
             where = (
-                f"block {b.index} ({b.kind}, line {b.line}" + (f", '{b.section}'" if b.section else "") + ")"
+                f"block {b.index} ({b.kind}, "
+                + (f"{b.file} " if b.file else "")
+                + f"line {b.line}"
+                + (f", '{b.section}'" if b.section else "")
+                + ")"
             )
             reason = f": {b.not_run}" if o.status is BlockStatus.MARKED and b.not_run else ""
             lines.append(f"  {where}: {o.status}{reason}")
@@ -113,11 +127,19 @@ class MarkdownBlocks:
     NOT_RUN = re.compile(r"<!--\s*not run:\s*(?P<why>.*?)\s*-->", re.IGNORECASE)
 
     @classmethod
-    def parse(cls, text: str) -> list[CodeBlock]:
+    def document(cls, files: Sequence[tuple[str, str]]) -> list[CodeBlock]:
+        """The blocks of a document kept in several files, (name, text) in reading order, numbered across."""
+        blocks: list[CodeBlock] = []
+        for name, text in files:
+            blocks += cls.parse(text, name, len(blocks))
+        return blocks
+
+    @classmethod
+    def parse(cls, text: str, file: str = "", start: int = 0) -> list[CodeBlock]:
         blocks: list[CodeBlock] = []
         lines = text.splitlines()
         section = ""
-        index = 0
+        index = start
         i = 0
         while i < len(lines):
             opening = cls.FENCE.match(lines[i])
@@ -148,6 +170,7 @@ class MarkdownBlocks:
                     line=i + 1,
                     section=section,
                     not_run=cls.mark(lines, i),
+                    file=file,
                 )
             )
             i = j + 1
@@ -315,14 +338,18 @@ class TutorialRun:
         )  # colima mounts only the home directory
 
     def run(self, tutorial: Path, repository: Path, commit: str = "HEAD") -> TutorialReport:
-        blocks = MarkdownBlocks.parse(tutorial.read_text())
+        return self.run_blocks(MarkdownBlocks.parse(tutorial.read_text()), tutorial.name, repository, commit)
+
+    def run_blocks(
+        self, blocks: Sequence[CodeBlock], document: str, repository: Path, commit: str = "HEAD"
+    ) -> TutorialReport:
         with tempfile.TemporaryDirectory(dir=self._scratch, prefix=".agentswarm-tutorial-") as scratch:
             copy = RepositoryCopy(repository, commit).export(Path(scratch))
             script = TutorialScript.build(blocks, copy.name)
             (copy / ".agentswarm-tutorial.sh").write_text(script)
             result = self._sandbox.run(["bash", ".agentswarm-tutorial.sh"], copy, self._timeout_s)
         return TutorialReport(
-            document=tutorial.name,
+            document=document,
             outcomes=tuple(TutorialOutput.outcomes(blocks, result.output)),
             timed_out=result.timed_out,
         )
