@@ -21,6 +21,7 @@ from agentswarm.evaluation.citations import CitationAudit, Support
 from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceText
 from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, WebPage
 from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, RedTeamReport, SourceCheck
+from agentswarm.evaluation.repository import RepositorySources
 from agentswarm.llm.models import ChatModels
 from agentswarm.llm.workers import LangChainWorkers, Worker
 from agentswarm.pipeline.page import PageRenderer
@@ -152,6 +153,8 @@ class SourceStage:
     def find(self, run: DocumentRun, policy: Policy) -> str:
         request = run.request
         run.sources.mkdir(parents=True, exist_ok=True)
+        if request.repository is not None:  # a tutorial from a repository: its files, nothing is searched
+            return RepositorySources(request.repository, request.commit).write(run.sources).render()
         if request.files:  # the user's own documents: given, nothing is searched
             for path in request.files:
                 shutil.copy2(path.expanduser(), run.sources / path.name)

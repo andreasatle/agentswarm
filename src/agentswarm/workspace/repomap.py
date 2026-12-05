@@ -9,16 +9,23 @@ listed without symbols.
 
 import ast
 from collections.abc import Sequence
+from typing import Protocol
 
-from agentswarm.workspace.git import Worktree
+
+class Tree(Protocol):
+    """Files to map: a worktree, or a repository at one commit (git.Commit)."""
+
+    def files(self) -> list[str]: ...
+
+    def read(self, relative: str) -> str: ...
 
 
 class RepoMap:
     LIMIT = 8_000  # characters: a map, not a copy of the code
     SKIP = ("tests/acceptance/",)  # their content is the task; the builder runs them, it needn't map them
 
-    def __init__(self, worktree: Worktree) -> None:
-        self._worktree = worktree
+    def __init__(self, tree: Tree) -> None:
+        self._worktree = tree
 
     def render(self, files: Sequence[str] | None = None) -> str:
         lines: list[str] = []

@@ -4,7 +4,7 @@ import pytest
 
 from agentswarm.core.config import LevelLadder
 from agentswarm.core.domain import ArtifactId, Level
-from agentswarm.workspace.git import Git, Repository
+from agentswarm.workspace.git import Commit, Git, Repository
 from tests.support.samples import Samples
 
 LADDER = LevelLadder(levels=(Level("raw"), Level("experimental"), Level("candidate")))
@@ -146,3 +146,34 @@ class TestGitTrust:
     def test_git_does_not_see_the_callers_secrets(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SOME_API_KEY", "secret")
         assert "SOME_API_KEY" not in Git()._env  # pyright: ignore[reportPrivateUsage]
+
+
+class TestCommit:
+    @staticmethod
+    def repository(tmp_path: Path) -> tuple[Path, str]:
+        git = Git()
+        repo = tmp_path / "demo"
+        (repo / "pkg").mkdir(parents=True)
+        (repo / "pkg" / "a.py").write_text("x = 1\n")
+        (repo / "logo.png").write_bytes(b"\x89PNG\0\xff")
+        (repo / "link").symlink_to("pkg/a.py")
+        git.run(repo, "init", "-q")
+        git.run(repo, "add", ".")
+        git.run(repo, "commit", "-qm", "first")
+        first = git.run(repo, "rev-parse", "HEAD")
+        (repo / "pkg" / "a.py").write_text("x = 2\n")
+        git.run(repo, "commit", "-qam", "second")
+        return repo, first
+
+    def test_reads_files_at_the_commit_without_a_checkout(self, tmp_path: Path) -> None:
+        repo, first = self.repository(tmp_path)
+        commit = Commit(repo, first)
+        assert commit.sha == first
+        assert commit.files() == ["logo.png", "pkg/a.py"]  # the link has no content of its own
+        assert commit.read("pkg/a.py") == "x = 1\n"
+        assert (repo / "pkg" / "a.py").read_text() == "x = 2\n"  # the checkout is untouched
+
+    def test_a_binary_file_is_not_text(self, tmp_path: Path) -> None:
+        repo, _ = self.repository(tmp_path)
+        with pytest.raises(UnicodeDecodeError):
+            Commit(repo).read("logo.png")

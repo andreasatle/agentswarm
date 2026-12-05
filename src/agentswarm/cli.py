@@ -98,6 +98,7 @@ class Cli:
 
         write TOPIC --reader TEXT --budget USD     a document from a topic, pausing for your approvals
                                                    (sources, publishing); [--source --words --url --files]
+                                                   [--repository DIR --commit REF]: a tutorial from it
         runs [NAME]                                every document run, or one in full with what it waits for
         approve NAME [--choice C] [--budget USD] [--drop N...]   answer a waiting run (yes, stop, retry...)
         red-team NAME [--save FILE]   attack a finished run's document: its flaws, each shown by a quote
@@ -535,6 +536,8 @@ class Cli:
             words=args.words,
             urls=tuple(args.url),
             files=tuple(Path(f).expanduser() for f in args.files),
+            repository=Path(args.repository).expanduser().resolve() if args.repository else None,
+            commit=args.commit,
             goal=args.goal,
             policy=Path(args.policy).expanduser().resolve() if args.policy else None,
         )
@@ -1145,6 +1148,8 @@ class Cli:
             "--url", action="append", default=[], help="a page to include as it is (repeatable)"
         )
         write.add_argument("--files", nargs="+", default=[], help="your own documents instead of a search")
+        write.add_argument("--repository", help="a git repository whose files are the sources (a tutorial)")
+        write.add_argument("--commit", default="HEAD", help="with --repository: the commit to read")
         write.add_argument("--goal", help="the whole brief in your words, instead of the policy's template")
         write.add_argument("--policy", help="a policy file instead of agentswarm/pipeline/policy.yaml")
         runs = commands.add_parser("runs", help="every document run, or one in full")

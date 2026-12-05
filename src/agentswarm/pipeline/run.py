@@ -27,6 +27,8 @@ class RunRequest(Frozen):
     words: int | None = None  # None: the policy's default
     urls: tuple[str, ...] = ()  # pages to include as they are
     files: tuple[Path, ...] = ()  # the user's own documents; given, no search is made
+    repository: Path | None = None  # a git repository whose files are the sources (a tutorial from it)
+    commit: str = "HEAD"  # the repository's commit; the sources record the commit it named
     goal: str | None = None  # the whole brief in the user's words; None: the policy's template
     policy: Path | None = None  # a policy file instead of the default, kept for the run's later stages
 

@@ -7,11 +7,13 @@ from agentswarm.cli import Cli
 from agentswarm.control.limits import SharedSpend
 from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import ProjectConfig, SpendLimits
+from agentswarm.evaluation.repository import Snapshot
 from agentswarm.pipeline.graph import DocumentPipeline
 from agentswarm.pipeline.page import PageRenderer
 from agentswarm.pipeline.policy import Policy
 from agentswarm.pipeline.run import AuditResult, DocumentRun, RunRequest
-from agentswarm.pipeline.stages import PageStage, ProjectStage, Stages
+from agentswarm.pipeline.stages import PageStage, ProjectStage, SourceStage, Stages
+from agentswarm.workspace.git import Git
 from tests.pipeline.test_graph import FakePage, FakeProject, FakeSources, Ledger
 
 
@@ -109,6 +111,24 @@ class TestPageStage:
         assert titled.heading == "Sleep: a short title"
         assert (tmp_path / "document.md").read_text().startswith("# Sleep: a short title\n\n## Replay\n")
         assert "<title>Sleep: a short title" in page.read_text()
+
+
+class TestSourceStage:
+    def test_a_repository_is_the_sources_and_nothing_is_searched(self, tmp_path: Path) -> None:
+        repo = tmp_path / "demo"
+        repo.mkdir()
+        (repo / "main.py").write_text("print('hi')\n")
+        git = Git()
+        for args in (("init", "-q"), ("add", "."), ("commit", "-qm", "first")):
+            git.run(repo, *args)
+        request = RunRequest(
+            name="demo", topic="a tutorial", reader="a developer", budget=1.0, repository=repo
+        )
+        run = DocumentRun(request=request, folder=tmp_path / "run")
+        listing = SourceStage().find(run, Policy.load())
+        assert listing.startswith("the repository demo at commit")
+        snapshot = Snapshot.load(run.sources)
+        assert snapshot is not None and snapshot.files == ("main.py",)
 
 
 class TestProjectStage:

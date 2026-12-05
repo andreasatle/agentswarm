@@ -195,7 +195,7 @@
       <h2>The run</h2>
       <dl class="facts">
         <dt>Stage</dt><dd><span class="pill {{ status }}">{{ stages[view.run.stage] }}</span></dd>
-        <dt>Sources from</dt><dd>{{ "your files" if view.run.request.files else view.run.request.source.value }}</dd>
+        <dt>Sources from</dt><dd>{% if view.run.request.repository %}the repository {{ view.run.request.repository.name }}{% elif view.run.request.files %}your files{% else %}{{ view.run.request.source.value }}{% endif %}</dd>
         <dt>Length</dt><dd>{{ "{:,}".format(view.run.request.words) ~ " words" if view.run.request.words else "the standard length" }}</dd>
         {% if view.run.sections %}<dt>Sections</dt><dd>{{ view.run.sections }}</dd>{% endif %}
         <dt>Fact reviews</dt><dd>{{ view.run.reviews }}</dd>

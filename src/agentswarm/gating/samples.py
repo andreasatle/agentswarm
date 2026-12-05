@@ -28,6 +28,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from agentswarm.workspace.git import Commit
 from agentswarm.workspace.sandbox import Sandbox
 
 
@@ -292,18 +293,12 @@ class RepositoryCopy:
     """A clean copy of a repository's tracked files at one commit, in a directory named like it."""
 
     def __init__(self, repository: Path, commit: str = "HEAD") -> None:
-        self._repository = repository.resolve()
-        self._commit = commit
+        self._commit = Commit(repository, commit)
 
     def export(self, into: Path) -> Path:
-        target = into / self._repository.name
+        target = into / self._commit.path.name
         target.mkdir(parents=True)
-        archive = subprocess.run(
-            ["git", "-C", str(self._repository), "archive", "--format=tar", self._commit],
-            capture_output=True,
-            check=True,
-        )
-        subprocess.run(["tar", "-x", "-C", str(target)], input=archive.stdout, check=True)
+        subprocess.run(["tar", "-x", "-C", str(target)], input=self._commit.archive(), check=True)
         return target
 
 

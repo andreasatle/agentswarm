@@ -61,15 +61,15 @@ class Git:
 
     def archive(self, cwd: Path, commit: str) -> bytes:
         """The files of `commit` as a tar archive, without any git metadata."""
+        return self.raw(cwd, "archive", "--format=tar", commit)
+
+    def raw(self, cwd: Path, *args: str) -> bytes:
+        """Run git and return stdout as bytes (a file's content may be binary); raise GitError on failure."""
         result = subprocess.run(
-            ["git", *self.SAFETY, "archive", "--format=tar", commit],
-            cwd=cwd,
-            env=self._env,
-            capture_output=True,
-            check=False,
+            ["git", *self.SAFETY, *args], cwd=cwd, env=self._env, capture_output=True, check=False
         )
         if result.returncode != 0:
-            raise GitError(("archive", commit), result.returncode, result.stderr.decode(errors="replace"))
+            raise GitError(args, result.returncode, result.stderr.decode(errors="replace"))
         return result.stdout
 
     def attempt(self, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -183,6 +183,37 @@ class Worktree:
 
     def remove(self) -> None:
         self._repository.remove_worktree(self)
+
+
+class Commit:
+    """A repository's files at one commit, read without a checkout: the user's own repository is only read,
+    never changed (a tutorial's sources, docs/design/repo-tutorial.md)."""
+
+    def __init__(self, path: Path, ref: str = "HEAD", git: Git | None = None) -> None:
+        self.path = path.resolve()
+        self._git = git or Git()
+        self.sha = self._git.run(self.path, "rev-parse", "--verify", f"{ref}^{{commit}}")
+
+    def files(self) -> list[str]:
+        """The tracked files, sorted (submodules and links left out: they have no content here)."""
+        listing = self._git.raw(self.path, "ls-tree", "-r", "-z", "--full-tree", self.sha).decode()
+        found: list[str] = []
+        for entry in filter(None, listing.split("\0")):
+            meta, name = entry.split("\t", 1)
+            mode, kind = meta.split()[:2]
+            if kind == "blob" and mode != "120000":
+                found.append(name)
+        return sorted(found)
+
+    def content(self, relative: str) -> bytes:
+        return self._git.raw(self.path, "cat-file", "blob", f"{self.sha}:{relative}")
+
+    def read(self, relative: str) -> str:
+        """The file as UTF-8 text; raises UnicodeDecodeError for a binary file."""
+        return self.content(relative).decode()
+
+    def archive(self) -> bytes:
+        return self._git.archive(self.path, self.sha)
 
 
 class Repository:
