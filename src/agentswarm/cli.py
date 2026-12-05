@@ -61,6 +61,7 @@ from agentswarm.evaluation.score import Progress, Scoreboard
 from agentswarm.evaluation.suite import EvalTask, TaskSuite
 from agentswarm.evaluation.toml import TomlImport
 from agentswarm.evaluation.yamltest import YamlImport
+from agentswarm.gating.samples import TutorialRun
 from agentswarm.jev.client import JevClient
 from agentswarm.judging.audit import GateAudit
 from agentswarm.judging.calibration import CalibrationReport
@@ -88,7 +89,7 @@ from agentswarm.swarm import Swarm, SwarmConfig
 from agentswarm.teams.catalog import TeamCatalog
 from agentswarm.teams.claims import ClaimChecker, Retrieved, WholeParts
 from agentswarm.teams.routing import Beliefs, Prior, RoutingLedger
-from agentswarm.workspace.sandbox import Sandboxes
+from agentswarm.workspace.sandbox import DockerSandbox, LocalSandbox, Sandboxes
 from agentswarm.workspace.view import LevelFolders
 
 
@@ -123,6 +124,8 @@ class Cli:
         import-docs FILE... --out DIR --goal TEXT [--audience TEXT]...
                                                    your documents as sources, a project per audience
         questions CONFIG --root DIR                a document's hidden questions, score by score
+        check-tutorial REPO [--doc FILE] [--commit REF] [--local]
+                                                   run a README's or tutorial's code blocks on a clean copy
         score CONFIG --root DIR [--extra DIR]...   how far the first shared level is through a test suite
         openrouter-models ID...                    model entries for OpenRouter models, with today's prices
         spend                                      today's spend of every run, per account, against the limits
@@ -234,6 +237,8 @@ class Cli:
                 return self.compare_review(args)
             case "questions":
                 return self.questions(args)
+            case "check-tutorial":
+                return self.check_tutorial(args)
             case "score":
                 return self.score(args)
             case "openrouter-models":
@@ -733,6 +738,19 @@ class Cli:
         self._show(CitationAudit.render(results))
         return 0
 
+    def check_tutorial(self, args: argparse.Namespace) -> int:
+        """A tutorial's code blocks run in order on a clean copy of the repository (repo-tutorial.md)."""
+        repository = Path(args.repository).expanduser()
+        document = Path(args.doc).expanduser() if args.doc else repository / "README.md"
+        sandbox = (
+            LocalSandbox()
+            if args.local
+            else DockerSandbox(SandboxConfig(image=TutorialRun.IMAGE, network=True, memory="4g"))
+        )
+        report = TutorialRun(sandbox, timeout_s=args.timeout).run(document, repository, args.commit)
+        self._show(report.render())
+        return 0 if report.passed else 1
+
     def compare_review(self, args: argparse.Namespace) -> int:
         """The facts reviewer against the claim checker (whole part, retrieved) on a finished document, each
         judged by the citation audit of every cited statement (evaluation/review_comparison.py)."""
@@ -1192,6 +1210,17 @@ class Cli:
             "--name", help="the run's name (default: from --want; a used name resumes that run)"
         )
         learn.add_argument("--max-rounds", type=int, default=300)
+
+        tutorial = commands.add_parser("check-tutorial", help="run a tutorial's code blocks on a clean copy")
+        tutorial.add_argument("repository", help="the git repository the tutorial is about")
+        tutorial.add_argument(
+            "--doc", help="the Markdown file to check (default: the repository's README.md)"
+        )
+        tutorial.add_argument("--commit", default="HEAD", help="the commit to copy (default HEAD)")
+        tutorial.add_argument("--timeout", type=float, default=900.0, help="seconds for the whole run")
+        tutorial.add_argument(
+            "--local", action="store_true", help="run on this machine instead of Docker (trusted text only)"
+        )
 
         cites = commands.add_parser("audit-citations", help="check a sample of a document's citations")
         cites.add_argument("config", help="the project's YAML configuration")
