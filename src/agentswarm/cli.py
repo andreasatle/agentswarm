@@ -44,6 +44,7 @@ from agentswarm.evaluation.compare import (
 )
 from agentswarm.evaluation.difficulty import DifficultyRater, DifficultyRatings
 from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceText
+from agentswarm.evaluation.exam import RepositoryQuestioner, TutorialExam, TutorialScore
 from agentswarm.evaluation.faults import Variant
 from agentswarm.evaluation.html5 import Html5Import
 from agentswarm.evaluation.imports import EvalPlusFormat, EvalPlusReader, ImportCheck, SuiteWriter
@@ -79,7 +80,7 @@ from agentswarm.monitor.report import HardeningSummary, Report, RunVerdict
 from agentswarm.pipeline.graph import DocumentPipeline
 from agentswarm.pipeline.policy import Policy
 from agentswarm.pipeline.run import Answer, Choice, RunRequest
-from agentswarm.pipeline.stages import MeteredFinder, Stages
+from agentswarm.pipeline.stages import MeteredModel, Stages
 from agentswarm.project import Project, ProjectServices
 from agentswarm.prompts import PromptCatalogue
 from agentswarm.retrieval.passages import Chunker, PassageIndex
@@ -127,6 +128,9 @@ class Cli:
         questions CONFIG --root DIR                a document's hidden questions, score by score
         check-tutorial REPO [--doc FILE] [--commit REF] [--local]
                                                    run a README's or tutorial's code blocks on a clean copy
+        tutorial-questions REPO --reader TEXT --out DIR [--commit REF] [--count N]
+                                                   a tutorial's held-out exam, from the repository alone
+        tutorial-exam DOC --questions FILE [--votes N]   a tutorial scored by that exam, from it alone
         score CONFIG --root DIR [--extra DIR]...   how far the first shared level is through a test suite
         openrouter-models ID...                    model entries for OpenRouter models, with today's prices
         spend                                      today's spend of every run, per account, against the limits
@@ -240,6 +244,10 @@ class Cli:
                 return self.questions(args)
             case "check-tutorial":
                 return self.check_tutorial(args)
+            case "tutorial-questions":
+                return self.tutorial_questions(args)
+            case "tutorial-exam":
+                return self.tutorial_exam(args)
             case "score":
                 return self.score(args)
             case "openrouter-models":
@@ -621,7 +629,7 @@ class Cli:
 
     def benchmark(self, args: argparse.Namespace) -> int:
         """Every benchmark case written once, its pauses answered, measured and appended to the results."""
-        judge = MeteredFinder("benchmark-judge").worker()  # a strong model, outside every run
+        judge = MeteredModel("benchmark-judge").worker()  # a strong model, outside every run
         runs = self.documents()
         try:
             measured = BenchmarkRound(
@@ -753,6 +761,34 @@ class Cli:
         report = TutorialRun(sandbox, timeout_s=args.timeout).run(document, repository, args.commit)
         self._show(report.render())
         return 0 if report.passed else 1
+
+    def tutorial_questions(self, args: argparse.Namespace) -> int:
+        """The held-out exam of a tutorial, written from the repository alone (evaluation/exam.py). Paid: one
+        call to the template's planner model."""
+        worker = MeteredModel("tutorial-questions").worker()
+        exam = asyncio.run(
+            RepositoryQuestioner(worker).write(Path(args.repository), args.commit, args.reader, args.count)
+        )
+        path = exam.save(Path(args.out).expanduser())
+        self._show(exam.render())
+        self._show(f"the questions: {path} (keep them away from the run's writers)")
+        return 0
+
+    def tutorial_exam(self, args: argparse.Namespace) -> int:
+        """A tutorial scored by the exam's questions, answered from it alone (evaluation/exam.py). Paid: a
+        cheap reader and a grader at temperature 0, three votes a question."""
+        questions = HiddenQuestions(Path(args.questions).expanduser())
+        score = TutorialScore(
+            MeteredModel("tutorial-exam", self.EXAM_READER).worker(),
+            MeteredModel("tutorial-exam", self.EXAM_GRADER, temperature=0.0).worker(),
+            args.votes,
+        )
+        result = asyncio.run(TutorialExam(questions, score).take(Path(args.doc).expanduser()))
+        self._show(result.render(questions.all()))
+        return 0
+
+    EXAM_READER = "haiku55"  # as the documents' exams: a cheap reader shows what the text conveys
+    EXAM_GRADER = "referee"  # another family than the reader, at temperature 0 (scorer noise halved, 2026-10)
 
     def compare_review(self, args: argparse.Namespace) -> int:
         """The facts reviewer against the claim checker (whole part, retrieved) on a finished document, each
@@ -1226,6 +1262,19 @@ class Cli:
         tutorial.add_argument(
             "--local", action="store_true", help="run on this machine instead of Docker (trusted text only)"
         )
+
+        asking = commands.add_parser(
+            "tutorial-questions", help="write a tutorial's held-out exam from the repo"
+        )
+        asking.add_argument("repository", help="the git repository the tutorial is about")
+        asking.add_argument("--reader", required=True, help="who the tutorial is for and what they know")
+        asking.add_argument("--out", required=True, help="the folder for the questions, away from the run")
+        asking.add_argument("--commit", default="HEAD", help="the commit to read (default HEAD)")
+        asking.add_argument("--count", type=int, default=20, help="questions wanted (default 20)")
+        exam = commands.add_parser("tutorial-exam", help="score a tutorial by the exam's questions")
+        exam.add_argument("doc", help="the tutorial, a Markdown file")
+        exam.add_argument("--questions", required=True, help="questions.json from tutorial-questions")
+        exam.add_argument("--votes", type=int, default=3, help="readings per question (default 3)")
 
         cites = commands.add_parser("audit-citations", help="check a sample of a document's citations")
         cites.add_argument("config", help="the project's YAML configuration")

@@ -59,6 +59,10 @@ A worker (`llm/workers.py`) makes each call the same way:
 | [Reader (scoring a document): answers a hidden question from the document alone](#reader-scoring-a-document-answers-a-hidden-question-from-the-document-alone) | (`QuestionScore`) | `ReaderAnswer` |
 | [Reader (scoring a document): answers a hidden question from memory, to drop what it knows](#reader-scoring-a-document-answers-a-hidden-question-from-memory-to-drop-what-it-knows) | (`QuestionScore`) | `ReaderAnswer` |
 | [Grader (scoring a document): compares the reader's answer with the references](#grader-scoring-a-document-compares-the-readers-answer-with-the-references) | (`QuestionScore`) | `GradeAnswer` |
+| [Questioner (a tutorial's exam): writes held-out questions from the repository alone](#questioner-a-tutorials-exam-writes-held-out-questions-from-the-repository-alone) | (`RepositoryQuestioner`) | `WrittenQuestions` |
+| [Reader (scoring a tutorial): answers a hidden question from the tutorial alone](#reader-scoring-a-tutorial-answers-a-hidden-question-from-the-tutorial-alone) | (`TutorialScore`) | `ReaderAnswer` |
+| [Reader (scoring a tutorial): answers a hidden question from memory, to drop what it knows](#reader-scoring-a-tutorial-answers-a-hidden-question-from-memory-to-drop-what-it-knows) | (`TutorialScore`) | `ReaderAnswer` |
+| [Grader (scoring a tutorial): compares the reader's answer with the questioner's](#grader-scoring-a-tutorial-compares-the-readers-answer-with-the-questioners) | (`TutorialScore`) | `GradeAnswer` |
 | [Referee: looks again at a confirmed report whose fix broke existing protected tests](#referee-looks-again-at-a-confirmed-report-whose-fix-broke-existing-protected-tests) | (`Referee`) | `ReconsiderAnswer` |
 | [Referee: rules on an acceptance test the builder disputes (projects without labels)](#referee-rules-on-an-acceptance-test-the-builder-disputes-projects-without-labels) | (`Referee`) | `RulingAnswer` |
 | [Probe: critique in one answer (benchmark)](#probe-critique-in-one-answer-benchmark) | (`Critiquing`) | `CritiqueAnswer` |
@@ -4872,6 +4876,420 @@ class GradeAnswer(Frozen):
 ### What happens to the answer
 
 `QuestionScore`: Puts questions to a reader and grades its answers. Each question is read and graded up to `votes` times and decided by the majority, stopping once one side has it: one reading each varied by about two questions in 22 on the same text, as large as any revision's effect (2026-10-16).
+
+## Questioner (a tutorial's exam): writes held-out questions from the repository alone
+
+### RepositoryQuestioner
+
+`agentswarm.evaluation.exam.RepositoryQuestioner`: Writes the exam from the repository alone. Version `d83a2044bef5`.
+
+```text
+You write an exam for a tutorial about a code repository, given in the data with the reader it is for. You
+see the repository, never the tutorial. Write the questions this reader would need answered to install it,
+run it, use it, find their way in it and make a first change to it, as many as the data asks for, spread
+over the kinds (install, use, structure, change, behaviour).
+
+- Answer each question from the repository itself, in a sentence or two, as specifically as the code allows
+  (a command, a function's name and what it returns, a file, a value).
+- Back every answer with the lines it rests on: quote them exactly as they are in the file, naming its path
+  as the data gives it. Prefer code and configuration; a README's statement backs an answer only where the
+  code agrees with it.
+- Ask what a good tutorial for this reader would teach, not trivia: no line counts, no private helper names
+  the reader never meets, no question whose answer is only "it isn't possible".
+- Phrase each question as the reader would, without naming files they wouldn't know yet.
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "repository": "tomlparse",
+  "reader": "a Python developer new to the repository",
+  "count": 20,
+  "map": "tomlparse/__init__.py (12 lines)\n  def loads  lines 5-12",
+  "files": [
+    {
+      "path": "tomlparse/__init__.py",
+      "text": "\"\"\"A TOML parser.\"\"\"\n\ndef loads(text: str) -> dict:\n    ...\n"
+    }
+  ]
+}
+</data>
+```
+
+### Payload types
+
+```python
+class QuestionerRequest(Frozen):
+    """The payload the questioner receives: the repository, never a tutorial about it."""
+
+    repository: str  # its name
+    reader: str  # who the tutorial is for and what they know
+    count: int  # questions wanted
+    map: str  # every file, with the classes and functions of the Python ones
+    files: tuple[RepositoryFile, ...]
+
+
+class RepositoryFile(Frozen):
+    path: str
+    text: str
+```
+
+### Answer
+
+```python
+class WrittenQuestions(Frozen):
+    """The questions, each answered from the repository and backed by quotes."""
+
+    questions: tuple[WrittenQuestion, ...]
+
+
+class WrittenQuestion(Frozen):
+    kind: QuestionKind
+    question: str = Field(description="as the reader would ask it, without naming files they wouldn't know")
+    answer: str = Field(description="the correct answer in a sentence or two: names, commands, values")
+    evidence: tuple[Quote, ...] = Field(
+        min_length=1, max_length=3, description="the lines of the repository the answer rests on"
+    )
+
+
+class Quote(Frozen):
+    file: str = Field(description="the file's path in the repository, as the data names it")
+    quote: str = Field(description="exact words copied from that file: a line or a few lines")
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "$defs": {
+    "QuestionKind": {
+      "enum": [
+        "install",
+        "use",
+        "structure",
+        "change",
+        "behaviour"
+      ],
+      "title": "QuestionKind",
+      "type": "string"
+    },
+    "Quote": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "the file's path in the repository, as the data names it",
+          "title": "File",
+          "type": "string"
+        },
+        "quote": {
+          "description": "exact words copied from that file: a line or a few lines",
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "quote"
+      ],
+      "title": "Quote",
+      "type": "object"
+    },
+    "WrittenQuestion": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/QuestionKind"
+        },
+        "question": {
+          "description": "as the reader would ask it, without naming files they wouldn't know",
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "description": "the correct answer in a sentence or two: names, commands, values",
+          "title": "Answer",
+          "type": "string"
+        },
+        "evidence": {
+          "description": "the lines of the repository the answer rests on",
+          "items": {
+            "$ref": "#/$defs/Quote"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "question",
+        "answer",
+        "evidence"
+      ],
+      "title": "WrittenQuestion",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The questions, each answered from the repository and backed by quotes.",
+  "properties": {
+    "questions": {
+      "items": {
+        "$ref": "#/$defs/WrittenQuestion"
+      },
+      "title": "Questions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "questions"
+  ],
+  "title": "WrittenQuestions",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`RepositoryQuestioner`: Writes the exam from the repository alone.
+
+## Reader (scoring a tutorial): answers a hidden question from the tutorial alone
+
+### TutorialScore
+
+`agentswarm.evaluation.exam.TutorialScore`: QuestionScore with its prompts about a repository and its tutorial instead of a paper. Version `75695430aeab`.
+
+```text
+You answer a question about a code repository, named in the data, using only the tutorial in the data. Don't
+use anything you know from elsewhere: if the tutorial doesn't answer the question, say it isn't found.
+
+- Answer in a sentence or two, as specifically as the tutorial allows (a command, a name, a value).
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "document": "## Parse a document\n\n```python\nimport tomlparse\ntomlparse.loads('a = 1')\n```",
+  "repository": "tomlparse",
+  "question": "How do I parse a TOML string?"
+}
+</data>
+```
+
+### Payload types
+
+```python
+class TutorialReading(Frozen):
+    """The payload a reader receives: a tutorial and one question about the repository it teaches."""
+
+    document: str
+    repository: str
+    question: str
+```
+
+### Answer
+
+```python
+class ReaderAnswer(Frozen):
+    found: bool = Field(description="true if you could answer; false if the answer isn't there")
+    answer: str = Field(description="the answer in a sentence or two; empty when not found")
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "found": {
+      "description": "true if you could answer; false if the answer isn't there",
+      "title": "Found",
+      "type": "boolean"
+    },
+    "answer": {
+      "description": "the answer in a sentence or two; empty when not found",
+      "title": "Answer",
+      "type": "string"
+    }
+  },
+  "required": [
+    "found",
+    "answer"
+  ],
+  "title": "ReaderAnswer",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`TutorialScore`: QuestionScore with its prompts about a repository and its tutorial instead of a paper.
+
+## Reader (scoring a tutorial): answers a hidden question from memory, to drop what it knows
+
+### TutorialScore
+
+`agentswarm.evaluation.exam.TutorialScore`: QuestionScore with its prompts about a repository and its tutorial instead of a paper. Version `89435145aa0d`.
+
+```text
+You answer a question about a code repository, named in the data, from what you know, without its code or
+documentation. If you don't know the answer, say it isn't found rather than guess.
+
+- Answer in a sentence or two, as specifically as you can (a command, a name, a value).
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "repository": "tomlparse",
+  "question": "How do I parse a TOML string?"
+}
+</data>
+```
+
+### Payload types
+
+```python
+class RepositoryMemory(Frozen):
+    """The payload a reader receives to answer from what it already knows: no tutorial."""
+
+    repository: str
+    question: str
+```
+
+### Answer
+
+```python
+class ReaderAnswer(Frozen):
+    found: bool = Field(description="true if you could answer; false if the answer isn't there")
+    answer: str = Field(description="the answer in a sentence or two; empty when not found")
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "found": {
+      "description": "true if you could answer; false if the answer isn't there",
+      "title": "Found",
+      "type": "boolean"
+    },
+    "answer": {
+      "description": "the answer in a sentence or two; empty when not found",
+      "title": "Answer",
+      "type": "string"
+    }
+  },
+  "required": [
+    "found",
+    "answer"
+  ],
+  "title": "ReaderAnswer",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`TutorialScore`: QuestionScore with its prompts about a repository and its tutorial instead of a paper.
+
+## Grader (scoring a tutorial): compares the reader's answer with the questioner's
+
+### TutorialScore
+
+`agentswarm.evaluation.exam.TutorialScore`: QuestionScore with its prompts about a repository and its tutorial instead of a paper. Version `2671f66ba9af`.
+
+```text
+You grade an answer to a question about a code repository against a reference answer written by someone who
+read its code.
+
+- The answer is correct if it agrees in substance with the reference: the same command, name, file or value,
+  or the same yes or no. Wording doesn't matter; a vaguer answer that misses what the reference states is
+  not correct, and neither is one that adds a claim contradicting it.
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "question": "How do I parse a TOML string?",
+  "answer": "Call tomlparse.loads with the string.",
+  "references": [
+    "tomlparse.loads(text) returns the document as a dict"
+  ]
+}
+</data>
+```
+
+### Payload types
+
+```python
+class GradeRequest(Frozen):
+    """The payload a grader receives."""
+
+    question: str
+    answer: str  # the reader's
+    references: tuple[str, ...]  # the annotators' answers, each acceptable
+```
+
+### Answer
+
+```python
+class GradeAnswer(Frozen):
+    """Your grade of one answer: first your reasoning, then the verdict it leads to."""
+
+    reason: str = Field(description="what the references say, and whether the answer says the same")
+    correct: bool = Field(description="true if the answer agrees with at least one reference in substance")
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "description": "Your grade of one answer: first your reasoning, then the verdict it leads to.",
+  "properties": {
+    "reason": {
+      "description": "what the references say, and whether the answer says the same",
+      "title": "Reason",
+      "type": "string"
+    },
+    "correct": {
+      "description": "true if the answer agrees with at least one reference in substance",
+      "title": "Correct",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "reason",
+    "correct"
+  ],
+  "title": "GradeAnswer",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`TutorialScore`: QuestionScore with its prompts about a repository and its tutorial instead of a paper.
 
 ## Referee: looks again at a confirmed report whose fix broke existing protected tests
 

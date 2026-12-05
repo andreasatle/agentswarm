@@ -30,6 +30,15 @@ from agentswarm.core.domain import (
 )
 from agentswarm.evaluation.benchmark import JudgeReport, JudgeRequest, ReaderJudge
 from agentswarm.evaluation.citations import CitationAnswer, CitationAudit, CitationRequest, CitedSource
+from agentswarm.evaluation.exam import (
+    QuestionerRequest,
+    RepositoryFile,
+    RepositoryMemory,
+    RepositoryQuestioner,
+    TutorialReading,
+    TutorialScore,
+    WrittenQuestions,
+)
 from agentswarm.evaluation.papers import (
     Candidate,
     Coverage,
@@ -266,6 +275,41 @@ class SampleData:
             question="Which dataset do they train on?",
             answer="The Penn Treebank.",
             references=("PTB", "Penn Treebank Wall Street Journal section"),
+        )
+
+    @classmethod
+    def questioner(cls) -> QuestionerRequest:
+        return QuestionerRequest(
+            repository="tomlparse",
+            reader="a Python developer new to the repository",
+            count=20,
+            map="tomlparse/__init__.py (12 lines)\n  def loads  lines 5-12",
+            files=(
+                RepositoryFile(
+                    path="tomlparse/__init__.py",
+                    text='"""A TOML parser."""\n\ndef loads(text: str) -> dict:\n    ...\n',
+                ),
+            ),
+        )
+
+    @classmethod
+    def tutorial_reading(cls) -> TutorialReading:
+        return TutorialReading(
+            document="## Parse a document\n\n```python\nimport tomlparse\ntomlparse.loads('a = 1')\n```",
+            repository="tomlparse",
+            question="How do I parse a TOML string?",
+        )
+
+    @classmethod
+    def tutorial_memory(cls) -> RepositoryMemory:
+        return RepositoryMemory(repository="tomlparse", question="How do I parse a TOML string?")
+
+    @classmethod
+    def tutorial_grade(cls) -> GradeRequest:
+        return GradeRequest(
+            question="How do I parse a TOML string?",
+            answer="Call tomlparse.loads with the string.",
+            references=("tomlparse.loads(text) returns the document as a dict",),
         )
 
     @classmethod
@@ -750,6 +794,38 @@ class PromptCatalogue:
                 (Caller("", QuestionScore, QuestionScore.GRADE),),
                 QuestionScore,
                 SampleData.grade(),
+                GradeAnswer,
+                None,
+            ),
+            CallFamily(
+                "Questioner (a tutorial's exam): writes held-out questions from the repository alone",
+                (Caller("", RepositoryQuestioner, RepositoryQuestioner.INSTRUCTIONS),),
+                RepositoryQuestioner,
+                SampleData.questioner(),
+                WrittenQuestions,
+                None,
+            ),
+            CallFamily(
+                "Reader (scoring a tutorial): answers a hidden question from the tutorial alone",
+                (Caller("", TutorialScore, TutorialScore.READ),),
+                TutorialScore,
+                SampleData.tutorial_reading(),
+                ReaderAnswer,
+                None,
+            ),
+            CallFamily(
+                "Reader (scoring a tutorial): answers a hidden question from memory, to drop what it knows",
+                (Caller("", TutorialScore, TutorialScore.REMEMBER),),
+                TutorialScore,
+                SampleData.tutorial_memory(),
+                ReaderAnswer,
+                None,
+            ),
+            CallFamily(
+                "Grader (scoring a tutorial): compares the reader's answer with the questioner's",
+                (Caller("", TutorialScore, TutorialScore.GRADE),),
+                TutorialScore,
+                SampleData.tutorial_grade(),
                 GradeAnswer,
                 None,
             ),

@@ -105,18 +105,22 @@ class Names:
         return f"doc-{run.request.name}"
 
 
-class MeteredFinder:
-    """The finder's model, its spend recorded in the machine's ledger under the run's name."""
+class MeteredModel:
+    """A model of the document template (the finder's, by default), its spend recorded in the machine's ledger
+    under the name given: a run's, or a command's outside every run."""
 
     MODEL = "planner"  # a strong model: the choice of sources shapes the whole document
 
-    def __init__(self, record_as: str, model: str | None = None) -> None:
+    def __init__(self, record_as: str, model: str | None = None, temperature: float | None = None) -> None:
         self._record_as = record_as
         self._model = model or self.MODEL
+        self._temperature = temperature  # None: the template's
         self.spent = 0.0
 
     def worker(self) -> Worker:
         models = DocumentImport.models()
+        if self._temperature is not None:
+            models[self._model] = models[self._model].model_copy(update={"temperature": self._temperature})
         model = models[self._model]
         limits = SpendLimits.load()
         shared = SharedSpend(limits, SystemClock()) if limits is not None else None
@@ -142,7 +146,7 @@ class SourceStage:
     def finder(run: DocumentRun) -> PaperFinder:
         request = run.request
         return PaperFinder(
-            MeteredFinder(Names.finder(run)).worker(),
+            MeteredModel(Names.finder(run)).worker(),
             request.source.search(),
             request.source.queries,
             brief=request.goal or "",
@@ -466,7 +470,7 @@ class RedTeamStage:
             sources=tuple(p.name for p in DocumentImport.files([run.sources])),
             document=run.document.read_text(),
         )
-        worker = MeteredFinder(Names.project(run), self.MODEL).worker()
+        worker = MeteredModel(Names.project(run), self.MODEL).worker()
         return asyncio.run(DocumentRedTeam(worker).attack(request))
 
 
