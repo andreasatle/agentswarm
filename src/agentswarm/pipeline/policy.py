@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentswarm.core.config import RetrievalConfig
+from agentswarm.pipeline.run import RunRequest
 
 
 class Estimates(BaseModel):
@@ -45,6 +46,7 @@ class Policy(BaseModel):
     audit_seed: int = 1
     estimates: Estimates = Estimates()
     goal: str  # the brief's template: {topic} and {reader}
+    tutorial_goal: str  # the same for a tutorial from a repository (docs/design/repo-tutorial.md)
     # writers on passages (docs/design/rag.md step 4): each section's passages of its sources, not the sources
     # whole; None: whole. Set only by the comparison's policy file, which decides the default (due 2026-12-04)
     passages: RetrievalConfig | None = None
@@ -55,9 +57,11 @@ class Policy(BaseModel):
     def load(cls, path: Path | None = None) -> Self:
         return cls.model_validate(yaml.safe_load((path or cls.DEFAULT).read_text()))
 
-    def brief(self, topic: str, reader: str, goal: str | None = None, questions: Sequence[str] = ()) -> str:
-        """The writers' brief: the user's own goal or the template, with the questions the user approved."""
-        brief = goal or self.goal.format(topic=topic, reader=reader)
+    def brief(self, request: RunRequest, questions: Sequence[str] = ()) -> str:
+        """The writers' brief: the user's own goal or the template (a tutorial's, for a run from a
+        repository), with the questions the user approved."""
+        template = self.goal if request.repository is None else self.tutorial_goal
+        brief = request.goal or template.format(topic=request.topic, reader=request.reader)
         if not questions:
             return brief
         listed = "\n".join(f"- {q}" for q in questions)

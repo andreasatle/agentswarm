@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from agentswarm.evaluation.papers import Candidate, Found, ReadingFolder
@@ -17,6 +18,7 @@ from agentswarm.studio.app import Studio
 from agentswarm.studio.worker import ThreadWorker
 from tests.monitor.test_monitor import CONFIG, Demo
 from tests.pipeline.test_graph import FakePage, FakeProject, FakeSources, FlakySources, Ledger
+from tests.support.tutorial import TutorialRepository
 
 
 class InlineWorker:
@@ -99,6 +101,29 @@ class TestStudio:
         page = f.answer("yes")
         assert "The page is written" in page and "homepage" not in page
         assert "page written" in f.client.get("/").text  # a finished run in the list shows its stage
+
+    def test_a_tutorial_from_a_repository_starts_at_its_sources(self, tmp_path: Path) -> None:
+        f = Fixture(tmp_path)
+        repository = TutorialRepository.target(tmp_path / "repo").repository
+        reply = f.start(questions=False, repository=str(repository))
+        assert reply.status_code == 303
+        page = f.client.get("/runs/sleep-and-memory").text
+        assert "Approve the sources" in page and "Approve the questions" not in page
+        run = f.pipeline.run("sleep-and-memory")
+        assert run.request.repository == repository.resolve() and run.request.commit == "HEAD"
+        assert run.questions == () and f.ledger.usd == pytest.approx(0.05)  # found, nothing planned
+
+    def test_a_repository_that_isnt_one_is_refused_on_the_form(self, tmp_path: Path) -> None:
+        f = Fixture(tmp_path)
+        page = f.start(repository=str(tmp_path / "nowhere")).text
+        assert "is not a git repository with a commit HEAD" in page and not f.pipeline.exists(
+            "sleep-and-memory"
+        )
+        repository = TutorialRepository.target(tmp_path / "repo").repository
+        page = f.start(repository=str(repository), commit="no-such-branch").text
+        assert "a commit no-such-branch" in page
+        page = f.start(repository=str(repository), urls="https://example.org").text
+        assert "the repository as its only sources" in page and not f.pipeline.exists("sleep-and-memory")
 
     def test_the_questions_are_ticked_and_the_unticked_ones_left_out(self, tmp_path: Path) -> None:
         f = Fixture(tmp_path)

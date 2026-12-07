@@ -3,7 +3,7 @@
 {% block main %}
 <div class="heading">
   <h1>New run</h1>
-  <p class="muted">A document on a topic, for a reader, within a budget. Nothing is written until you approve its sources.</p>
+  <p class="muted">A document on a topic, or a tutorial for a git repository, for a reader, within a budget. Nothing is written until you approve its sources.</p>
 </div>
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 <form id="new" class="layout" method="post" action="/new" enctype="multipart/form-data">
@@ -36,8 +36,18 @@
       <span>Name <small>for its folder and page address</small></span>
       <input name="name" value="{{ values.name or '' }}" pattern="[a-z0-9][a-z0-9\-]{0,59}" placeholder="from the topic" data-slug-of="topic">
     </label>
-    <details{% if values.urls or values.goal %} open{% endif %}>
+    <details{% if values.urls or values.goal or values.repository %} open{% endif %}>
       <summary>Your own sources and brief</summary>
+      <div class="row">
+        <label class="field">
+          <span>A git repository <small>a tutorial from its code, instead of a search; the topic names what it teaches</small></span>
+          <input name="repository" value="{{ values.repository or '' }}" placeholder="~/Projects/my-library">
+        </label>
+        <label class="field">
+          <span>Commit <small>read as it is there; the repository is not changed</small></span>
+          <input name="commit" value="{{ values.commit or '' }}" placeholder="HEAD">
+        </label>
+      </div>
       <label class="field">
         <span>Your own documents <small>instead of a search</small></span>
         <input name="files" type="file" multiple accept=".pdf,.docx,.html,.htm,.txt,.md">

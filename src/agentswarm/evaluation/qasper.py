@@ -167,8 +167,9 @@ The papers are in `sources/`, one file each. Use them, and nothing else, for eve
 
 - every file in sections/ is Markdown, starts with a '## ' heading and has text under it;
 - every citation [@name] names a file in sources/, and every section cites at least one;
-- all sections together not far past the brief's {words} words: a target, not an exact limit (the user,
-  2026-11-17: "I see it more as a guideline"), so only a guide over LIMIT words fails.
+- all sections together not far past the brief's {words} words, prose only (formulas, code and comments
+  aside): a target, not an exact limit (the user, 2026-11-17: "I see it more as a guideline"), so only a
+  guide over LIMIT words fails.
 
 Structural rules only: the writer gives its sentences and their citations as typed fields and plain code lays
 them out, so the prose rules this file had (one sentence per line, no line starting mid-sentence or with a
@@ -203,9 +204,19 @@ class GuideCheck:
 
     @staticmethod
     def prose(lines: list[str]) -> list[str]:
-        """The lines outside displayed mathematics ($$ ... $$ blocks)."""
-        kept, display = [], False
+        """The lines outside displayed mathematics ($$ ... $$ blocks), fenced code and comment lines."""
+        kept, display, fence = [], False, ""
         for line in lines:
+            bare = line.strip()
+            if fence:
+                if bare.startswith(fence) and not bare.strip(fence[0]):
+                    fence = ""
+                continue
+            if not display and bare.startswith(("```", "~~~")):
+                fence = bare[: len(bare) - len(bare.lstrip(bare[0]))]
+                continue
+            if bare.startswith("<!--") and bare.endswith("-->"):
+                continue
             if line.strip().startswith("$$"):
                 if line.strip() == "$$" or not line.strip().endswith("$$") or len(line.strip()) == 2:
                     display = not display

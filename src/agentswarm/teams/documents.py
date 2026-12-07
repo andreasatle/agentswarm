@@ -100,7 +100,24 @@ class Table(Frozen):
     rows: list[TableRow] = Field(min_length=1)
 
 
-Block = Annotated[Paragraph | Bullets | Equation | Table, Field(discriminator="kind")]
+class Code(Frozen):
+    """A command to type, code to run, or a file or output to show: a tutorial is mostly these, and a writer
+    with only prose blocks could not give one (repo-tutorial step 5, 2026-12-07)."""
+
+    kind: Literal["code"] = "code"
+    language: str = Field(
+        description="bash for commands, python for Python to run, text for output, or the file's language "
+        "(toml, json, ...) for a file's contents"
+    )
+    text: str = Field(description="the code exactly as the reader types or sees it, without the ``` fence")
+    not_run: str | None = Field(
+        default=None,
+        description="for a command or code the sandbox can't run (an API key, a GPU, a service): why; "
+        "otherwise null",
+    )
+
+
+Block = Annotated[Paragraph | Bullets | Equation | Table | Code, Field(discriminator="kind")]
 
 
 class SectionDraft(Frozen):
@@ -157,7 +174,20 @@ class SectionLayout:
                     parts.append(f"$$\n{block.latex.strip().strip('$').strip()}\n$$")
                 case Table():
                     parts.append(cls.table(block))
+                case Code():
+                    parts.append(cls.code(block))
         return "\n\n".join(parts) + "\n"
+
+    @staticmethod
+    def code(code: Code) -> str:
+        """A fenced block, longer than any run of backticks in it, marked `<!-- not run: why -->` where the
+        sandbox can't run it (the tutorial check's mark, gating/samples.py)."""
+        text = code.text.strip("\n")
+        fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`+", text))])
+        language = "".join(code.language.split()).lower()
+        block = f"{fence}{language}\n{text}\n{fence}"
+        why = " ".join((code.not_run or "").replace("-->", " ").split())
+        return f"<!-- not run: {why} -->\n{block}" if why else block
 
     @classmethod
     def table(cls, table: Table) -> str:
@@ -200,7 +230,7 @@ class SectionLayout:
                     found += b.items
                 case Table():
                     found += [Sentence(text="; ".join(r.cells), cites=r.cites) for r in b.rows]
-                case Equation():
+                case Equation() | Code():
                     pass
         return found
 
@@ -210,11 +240,11 @@ class SectionLayout:
     @classmethod
     def words(cls, draft: SectionDraft) -> int:
         """The section's words exactly as the document checker counts them in its Markdown: the heading,
-        formulas and citations left out, but a bullet's dash and the full stop a citation leaves apart
+        formulas, code and citations left out, but a bullet's dash and the full stop a citation leaves apart
         counted. Counting the sentences' own words instead ran 2-4% short of the checker (benchmark r1,
         2026-11-15): sections written to their budget overran the document's cap, and the writer could not
         see why."""
-        prose = [b for b in draft.blocks if not isinstance(b, Equation)]
+        prose = [b for b in draft.blocks if not isinstance(b, Equation | Code)]
         lines = cls.markdown("", draft.model_copy(update={"blocks": prose})).splitlines()[1:]
         return sum(len(cls.CITATION.sub("", line).split()) for line in lines)
 
@@ -267,7 +297,7 @@ full text of the sources it draws on: the only source of facts.
 
 - Give the section's text as blocks in reading order: paragraphs of sentences, a list where the content is a
   list, a table where several things are compared along the same attributes, a displayed formula where one
-  is needed. The heading is written for you.
+  is needed, a code block for a command, code or a file's contents. The heading is written for you.
 - Serve the brief's reader: what the section covers, specifically, with the facts and numbers that matter.
 - Each sentence is one whole sentence. Give the sources its facts come from in its `cites`, by their names
   in the data exactly, with the page where a source marks its pages ([page 121]); never write a citation into

@@ -201,7 +201,7 @@ class ProjectStage:
             DocumentImport(
                 DocumentImport.files([run.sources]),
                 run.folder,
-                policy.brief(run.request.topic, run.request.reader, run.request.goal, run.questions),
+                policy.brief(run.request, run.questions),
                 (),
                 run.request.words or policy.words,
                 (),  # reviews come later, by the policy
@@ -465,7 +465,7 @@ class RedTeamStage:
         request = DocumentAttack(
             today=SystemClock().now().date().isoformat(),
             reader=run.request.reader,
-            brief=policy.brief(run.request.topic, run.request.reader, run.request.goal, run.questions),
+            brief=policy.brief(run.request, run.questions),
             words=run.request.words or policy.words,
             sources=tuple(p.name for p in DocumentImport.files([run.sources])),
             document=run.document.read_text(),

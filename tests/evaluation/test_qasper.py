@@ -10,6 +10,7 @@ from agentswarm.evaluation.qasper import GuideImport, QasperSet
 from agentswarm.teams.documents import (
     Bullets,
     Cite,
+    Code,
     Equation,
     Paragraph,
     SectionDraft,
@@ -138,6 +139,8 @@ class TestGuideCheck:
                 ),
                 Bullets(items=[Sentence(text="A point.", cites=cited), Sentence(text="Another one")]),
                 Equation(latex="E = mc^2"),
+                Code(language="bash", text="pip install tags\n# then run it", not_run="it needs a key"),
+                Code(language="python", text="print('```')"),
             ]
         )
         words = SectionLayout.words(draft)

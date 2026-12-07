@@ -28,6 +28,7 @@ from agentswarm.pipeline.policy import Policy
 from agentswarm.pipeline.run import Answer, Choice, RunRequest, RunView, Stage
 from agentswarm.pipeline.stages import Names, PageStage
 from agentswarm.studio.worker import Worker
+from agentswarm.workspace.git import Commit, GitError
 
 
 class ConfigFiles:
@@ -158,6 +159,8 @@ class Studio:
         name: Annotated[str, Form()] = "",
         urls: Annotated[str, Form()] = "",
         goal: Annotated[str, Form()] = "",
+        repository: Annotated[str, Form()] = "",
+        commit: Annotated[str, Form()] = "",
         files: Annotated[list[UploadFile] | None, File()] = None,
     ) -> Response:
         values = {
@@ -169,8 +172,28 @@ class Studio:
             "name": name,
             "urls": urls,
             "goal": goal,
+            "repository": repository,
+            "commit": commit,
         }
         uploads = [f for f in files or [] if f.filename]
+        repo = Path(repository.strip()).expanduser() if repository.strip() else None
+        ref = commit.strip() or "HEAD"
+        if repo is not None:
+            if uploads or urls.strip():
+                return self.form(
+                    request,
+                    values,
+                    "a tutorial from a repository has the repository as its "
+                    "only sources: leave out your own documents and pages",
+                )
+            try:
+                repo = Commit(repo, ref).path
+            except (GitError, OSError):
+                return self.form(
+                    request,
+                    values,
+                    f"{repository.strip()} is not a git repository with a commit {ref} on this machine",
+                )
         chosen = name.strip() or RunRequest.slug(topic)
         try:
             request_ = RunRequest(
@@ -182,6 +205,8 @@ class Studio:
                 words=int(words) if words.strip() else None,
                 urls=tuple(u.strip() for u in urls.splitlines() if u.strip()),
                 goal=goal.strip() or None,
+                repository=repo,
+                commit=ref,
             )
         except (ValidationError, ValueError) as error:
             return self.form(request, values, self.problem(error))

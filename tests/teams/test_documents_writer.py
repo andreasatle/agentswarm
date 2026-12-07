@@ -3,11 +3,13 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from agentswarm.core.domain import ArtifactId, Instruction, OutlineEntry, SectionAssigned
+from agentswarm.gating.samples import MarkdownBlocks
 from agentswarm.llm.workers import FakeWorker, Toolbox
 from agentswarm.retrieval.passages import Chunker, PassageIndex
 from agentswarm.teams.documents import (
     Bullets,
     Cite,
+    Code,
     Equation,
     Overlap,
     Paragraph,
@@ -230,6 +232,26 @@ class TestSectionLayout:
         # as the document checker counts the Markdown: a cited sentence's full stop and a bullet's dash count
         assert SectionLayout.words(typed) == 1 + 9 + 5 + 5 + 4
         assert SectionLayout.unknown(typed, ["p"]) == ["q"]
+
+    def test_code_is_fenced_with_its_language_and_marked_where_it_isnt_run(self) -> None:
+        typed = SectionDraft(
+            blocks=[
+                Paragraph(sentences=[said("Install it.", "readme")]),
+                Code(language=" Bash ", text="\npip install tomlparse\n"),
+                Code(
+                    language="python", text="import os\nos.environ['KEY']", not_run="it needs an API key -->"
+                ),
+                Code(language="markdown", text="```toml\na = 1\n```"),
+            ]
+        )
+        assert SectionLayout.markdown("Install", typed) == (
+            "## Install\n\nInstall it [@readme].\n\n```bash\npip install tomlparse\n```\n\n"
+            "<!-- not run: it needs an API key -->\n```python\nimport os\nos.environ['KEY']\n```\n\n"
+            "````markdown\n```toml\na = 1\n```\n````\n"
+        )
+        assert SectionLayout.words(typed) == 3 and len(SectionLayout.sentences(typed)) == 1
+        blocks = MarkdownBlocks.parse(SectionLayout.markdown("Install", typed))
+        assert [b.not_run for b in blocks] == [None, "it needs an API key", None]
 
     def test_a_comparison_is_a_table_with_each_rows_citations_in_its_last_cell(self) -> None:
         typed = SectionDraft(

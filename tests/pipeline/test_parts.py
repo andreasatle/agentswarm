@@ -1,5 +1,6 @@
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -87,16 +88,28 @@ class TestPageRenderer:
 
 
 class TestPolicy:
+    @staticmethod
+    def request(**fields: Any) -> RunRequest:
+        return RunRequest.model_validate(
+            {"name": "sleep", "topic": "sleep", "reader": "an adult", "budget": 1.0, **fields}
+        )
+
     def test_the_default_policy_loads_and_plans_a_run(self) -> None:
         policy = Policy.load()
         assert policy.review_threshold == 0.9 and "{topic}" in policy.goal
-        assert "sleep" in policy.brief("sleep", "an adult") and 0.3 < policy.expected(5000) < 3.0
+        assert "sleep" in policy.brief(self.request()) and 0.3 < policy.expected(5000) < 3.0
 
     def test_the_brief_carries_the_questions_the_user_approved(self) -> None:
         policy = Policy.load()
-        brief = policy.brief("sleep", "an adult", None, ("Why do we dream?",))
-        assert brief.startswith(policy.brief("sleep", "an adult")) and brief.endswith("- Why do we dream?")
-        assert policy.brief("sleep", "an adult", "My own brief.", ()) == "My own brief."
+        brief = policy.brief(self.request(), ("Why do we dream?",))
+        assert brief.startswith(policy.brief(self.request())) and brief.endswith("- Why do we dream?")
+        assert policy.brief(self.request(goal="My own brief.")) == "My own brief."
+
+    def test_a_run_from_a_repository_gets_the_tutorial_brief(self, tmp_path: Path) -> None:
+        policy = Policy.load()
+        brief = policy.brief(self.request(topic="tomlparse", repository=tmp_path))
+        assert brief.startswith("A tutorial on tomlparse, for an adult, from the repository's files")
+        assert "code block that runs as written" in brief and brief != policy.brief(self.request())
 
 
 class TestPageStage:

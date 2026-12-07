@@ -1842,7 +1842,7 @@ class OpenQuestion(Frozen):
 
 ### Writer
 
-`agentswarm.teams.documents.Writer` Version `12fb92f4cc19`.
+`agentswarm.teams.documents.Writer` Version `412350486e53`.
 
 ```text
 You write one section of a document. The data holds the document's brief (who it is for, what it must do,
@@ -1851,7 +1851,7 @@ full text of the sources it draws on: the only source of facts.
 
 - Give the section's text as blocks in reading order: paragraphs of sentences, a list where the content is a
   list, a table where several things are compared along the same attributes, a displayed formula where one
-  is needed. The heading is written for you.
+  is needed, a code block for a command, code or a file's contents. The heading is written for you.
 - Serve the brief's reader: what the section covers, specifically, with the facts and numbers that matter.
 - Each sentence is one whole sentence. Give the sources its facts come from in its `cites`, by their names
   in the data exactly, with the page where a source marks its pages ([page 121]); never write a citation into
@@ -1964,6 +1964,23 @@ class Table(Frozen):
 class TableRow(Frozen):
     cells: list[str] = Field(min_length=1, description="one cell per column, short plain text, no citation")
     cites: list[Cite] = Field(default_factory=list[Cite], description="the sources the row's facts come from")
+
+
+class Code(Frozen):
+    """A command to type, code to run, or a file or output to show: a tutorial is mostly these, and a writer
+    with only prose blocks could not give one (repo-tutorial step 5, 2026-12-07)."""
+
+    kind: Literal["code"] = "code"
+    language: str = Field(
+        description="bash for commands, python for Python to run, text for output, or the file's language "
+        "(toml, json, ...) for a file's contents"
+    )
+    text: str = Field(description="the code exactly as the reader types or sees it, without the ``` fence")
+    not_run: str | None = Field(
+        default=None,
+        description="for a command or code the sandbox can't run (an API key, a GPU, a service): why; "
+        "otherwise null",
+    )
 ```
 
 <details><summary>JSON schema</summary>
@@ -2021,6 +2038,47 @@ class TableRow(Frozen):
         "source"
       ],
       "title": "Cite",
+      "type": "object"
+    },
+    "Code": {
+      "additionalProperties": false,
+      "description": "A command to type, code to run, or a file or output to show: a tutorial is mostly these, and a writer\nwith only prose blocks could not give one (repo-tutorial step 5, 2026-12-07).",
+      "properties": {
+        "kind": {
+          "const": "code",
+          "default": "code",
+          "title": "Kind",
+          "type": "string"
+        },
+        "language": {
+          "description": "bash for commands, python for Python to run, text for output, or the file's language (toml, json, ...) for a file's contents",
+          "title": "Language",
+          "type": "string"
+        },
+        "text": {
+          "description": "the code exactly as the reader types or sees it, without the ``` fence",
+          "title": "Text",
+          "type": "string"
+        },
+        "not_run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "for a command or code the sandbox can't run (an API key, a GPU, a service): why; otherwise null",
+          "title": "Not Run"
+        }
+      },
+      "required": [
+        "language",
+        "text"
+      ],
+      "title": "Code",
       "type": "object"
     },
     "Equation": {
@@ -2161,6 +2219,7 @@ class TableRow(Frozen):
       "items": {
         "discriminator": {
           "mapping": {
+            "code": "#/$defs/Code",
             "equation": "#/$defs/Equation",
             "list": "#/$defs/Bullets",
             "paragraph": "#/$defs/Paragraph",
@@ -2180,6 +2239,9 @@ class TableRow(Frozen):
           },
           {
             "$ref": "#/$defs/Table"
+          },
+          {
+            "$ref": "#/$defs/Code"
           }
         ]
       },
@@ -2206,7 +2268,7 @@ class TableRow(Frozen):
 
 ### Writer
 
-`agentswarm.teams.documents.Writer` Version `9f9a42af2e7f`.
+`agentswarm.teams.documents.Writer` Version `3feb73a3bc05`.
 
 ```text
 You write one section of a document. The data holds the document's brief (who it is for, what it must do,
@@ -2215,7 +2277,7 @@ full text of the sources it draws on: the only source of facts.
 
 - Give the section's text as blocks in reading order: paragraphs of sentences, a list where the content is a
   list, a table where several things are compared along the same attributes, a displayed formula where one
-  is needed. The heading is written for you.
+  is needed, a code block for a command, code or a file's contents. The heading is written for you.
 - Serve the brief's reader: what the section covers, specifically, with the facts and numbers that matter.
 - Each sentence is one whole sentence. Give the sources its facts come from in its `cites`, by their names
   in the data exactly, with the page where a source marks its pages ([page 121]); never write a citation into
@@ -2334,6 +2396,23 @@ class Table(Frozen):
 class TableRow(Frozen):
     cells: list[str] = Field(min_length=1, description="one cell per column, short plain text, no citation")
     cites: list[Cite] = Field(default_factory=list[Cite], description="the sources the row's facts come from")
+
+
+class Code(Frozen):
+    """A command to type, code to run, or a file or output to show: a tutorial is mostly these, and a writer
+    with only prose blocks could not give one (repo-tutorial step 5, 2026-12-07)."""
+
+    kind: Literal["code"] = "code"
+    language: str = Field(
+        description="bash for commands, python for Python to run, text for output, or the file's language "
+        "(toml, json, ...) for a file's contents"
+    )
+    text: str = Field(description="the code exactly as the reader types or sees it, without the ``` fence")
+    not_run: str | None = Field(
+        default=None,
+        description="for a command or code the sandbox can't run (an API key, a GPU, a service): why; "
+        "otherwise null",
+    )
 ```
 
 <details><summary>JSON schema</summary>
@@ -2391,6 +2470,47 @@ class TableRow(Frozen):
         "source"
       ],
       "title": "Cite",
+      "type": "object"
+    },
+    "Code": {
+      "additionalProperties": false,
+      "description": "A command to type, code to run, or a file or output to show: a tutorial is mostly these, and a writer\nwith only prose blocks could not give one (repo-tutorial step 5, 2026-12-07).",
+      "properties": {
+        "kind": {
+          "const": "code",
+          "default": "code",
+          "title": "Kind",
+          "type": "string"
+        },
+        "language": {
+          "description": "bash for commands, python for Python to run, text for output, or the file's language (toml, json, ...) for a file's contents",
+          "title": "Language",
+          "type": "string"
+        },
+        "text": {
+          "description": "the code exactly as the reader types or sees it, without the ``` fence",
+          "title": "Text",
+          "type": "string"
+        },
+        "not_run": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "for a command or code the sandbox can't run (an API key, a GPU, a service): why; otherwise null",
+          "title": "Not Run"
+        }
+      },
+      "required": [
+        "language",
+        "text"
+      ],
+      "title": "Code",
       "type": "object"
     },
     "Equation": {
@@ -2531,6 +2651,7 @@ class TableRow(Frozen):
       "items": {
         "discriminator": {
           "mapping": {
+            "code": "#/$defs/Code",
             "equation": "#/$defs/Equation",
             "list": "#/$defs/Bullets",
             "paragraph": "#/$defs/Paragraph",
@@ -2550,6 +2671,9 @@ class TableRow(Frozen):
           },
           {
             "$ref": "#/$defs/Table"
+          },
+          {
+            "$ref": "#/$defs/Code"
           }
         ]
       },

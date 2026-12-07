@@ -9,6 +9,8 @@ waits for an approval for as long as it takes and survives a restart.
     (review -> audit) -> checked (the red team's look) -> approve publishing -> (revise -> audit -> checked
     -> approve publishing ...) -> publish
 
+A tutorial from a repository starts at find: its questions would be planned before the code is read.
+
 Before a paid stage, the run's spend so far and the stage's expected cost are checked against the budget; a
 stage that wouldn't fit pauses the run for the user to raise the budget or stop.
 """
@@ -118,7 +120,7 @@ class DocumentPipeline:
         graph = StateGraph(DocumentRun)
         for name in self.NODES:
             graph.add_node(name, getattr(self, name))
-        graph.add_edge(START, "scope")
+        graph.add_conditional_edges(START, self.first)
         graph.add_conditional_edges("scope", self.after_paid("approve_scope"))
         graph.add_conditional_edges("approve_scope", self.after_approval("find"))
         graph.add_conditional_edges("find", self.after_paid("approve_sources"))
@@ -450,6 +452,12 @@ class DocumentPipeline:
         return update
 
     # Routing
+
+    @staticmethod
+    def first(run: DocumentRun) -> str:
+        """A tutorial from a repository starts at its sources: questions planned from the topic alone, before
+        the code is read, would ask the writers for features the code may not have (repo-tutorial step 5)."""
+        return "scope" if run.request.repository is None else "find"
 
     def after_paid(self, then: str) -> Any:
         def route(run: DocumentRun) -> str:

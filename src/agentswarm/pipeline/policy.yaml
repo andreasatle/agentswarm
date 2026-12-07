@@ -19,3 +19,13 @@ goal: >-
   proven, what is shown by experiments, and what is the authors' hypothesis. Include a section that compares
   the main approaches side by side. Prefer understanding to exhaustive numbers. End with a short summary and
   a few questions the reader can answer to check their understanding.
+tutorial_goal: >-
+  A tutorial on {topic}, for {reader}, from the repository's files given as sources: its code at one commit,
+  each file with its lines numbered, and a map of the repository. Take the reader from nothing to using the
+  project and making a first change: what it is for and what it doesn't do, how to set it up, how to use its
+  main interface with small examples that build on each other, how the code is organized, and where a typical
+  change goes. Give every command and code example as a code block that runs as written, in order, from the
+  repository's root; show output only where it is exactly what the code prints. Use only the names,
+  functions, options and files the code has, and cite the file each statement about the code comes from;
+  where the repository doesn't show something (how it is installed, which versions it needs), say so rather
+  than guess. Prefer short working examples to exhaustive lists. End with what to read next in the code.
