@@ -113,9 +113,25 @@ function waiting() {
 }
 window.addEventListener("pageshow", () => { clearTimeout(pending); document.body.classList.remove("loading"); });
 
+// A step that can't be undone asks in the page, not in a browser dialog: the first press arms the button and
+// says what it will do, a second press within a while goes ahead (2026-12-09: the Claude app's browser pane
+// answers every confirm() with Cancel, so Publish and Continue from here did nothing there)
+const ARMED_FOR = 10000;
+function arm(button) {
+  const note = document.createElement("p");
+  note.className = "confirm-note";
+  note.textContent = button.dataset.confirm + " Press again to go ahead.";
+  const label = button.textContent;
+  button.classList.add("armed");
+  button.textContent = "Press again: " + label.trim();
+  button.after(note);
+  const disarm = () => { button.classList.remove("armed"); button.textContent = label; note.replaceWith(); };
+  button.disarm = setTimeout(disarm, ARMED_FOR);
+}
+
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-confirm]");
-  if (button && !confirm(button.dataset.confirm)) { event.preventDefault(); return; }
+  if (button && !button.classList.contains("armed")) { event.preventDefault(); arm(button); return; }
   const link = event.target.closest("a[href]");
   if (!link || event.defaultPrevented || link.target === "_blank" || event.metaKey || event.ctrlKey || event.shiftKey) return;
   if (link.origin !== location.origin || link.getAttribute("href").startsWith("#")) return;
