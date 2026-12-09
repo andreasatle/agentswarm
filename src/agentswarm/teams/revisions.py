@@ -60,6 +60,7 @@ class UserRevisions:
     QUOTED: ClassVar[re.Pattern[str]] = re.compile(r'"([^"]+)"|“([^”]+)”')
     HEADING: ClassVar[re.Pattern[str]] = re.compile(r"^#{1,6}\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*$", re.M)
     SECTION: ClassVar[re.Pattern[str]] = re.compile(r"^##\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*$", re.M)
+    REFERENCES: ClassVar[str] = "References"
     MIN_TITLE = 6  # characters: a shorter heading ("Setup") is too likely to appear in passing
 
     def __init__(
@@ -85,7 +86,8 @@ class UserRevisions:
         """The document's section titles a change can name: its second-level headings, long enough for
         `place` to find by title."""
         found = (m.group(1).strip("*_ ") for m in cls.SECTION.finditer(document))
-        return tuple(t for t in found if len(t) >= cls.MIN_TITLE)
+        # the references are assembled from the sources, not written by a section's writer
+        return tuple(t for t in found if len(t) >= cls.MIN_TITLE and t != cls.REFERENCES)
 
     @classmethod
     def missing(cls, instruction: str, document: str) -> str | None:

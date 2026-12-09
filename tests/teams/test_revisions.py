@@ -40,9 +40,10 @@ class TestUserRevisions:
         assert placement.unplaced == (finding("[^1]: plato.stanford.edu (n.d.)."),)  # the references
 
     def test_a_change_from_the_form_goes_where_it_was_picked(self) -> None:
-        document = "# Batching\n\n" + "\n".join(SECTIONS.values()) + "## Notes\n"
+        document = "# Batching\n\n" + "\n".join(SECTIONS.values()) + "## Notes\n\n## References\n"
         titles = UserRevisions.titles(document)
-        assert titles == ("Why batching helps", "Experts under load")  # "Notes": too short to place by
+        # "Notes": too short to place by; the references: assembled, no writer's section
+        assert titles == ("Why batching helps", "Experts under load")
         picked = Change(text="Add an example", section=titles[1]).instruction()
         quoted = Change(
             text="Say why", section=titles[1], passage="read once for every request"
