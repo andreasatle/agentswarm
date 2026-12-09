@@ -82,11 +82,24 @@ function drop(form) {
   });
 }
 
+function changes(box) {
+  // the publishing pause's changes: a row each, added and taken out here; one row to start with
+  const rows = box.querySelector(".change-rows"), row = box.querySelector("template");
+  const add = () => rows.appendChild(row.content.cloneNode(true));
+  box.querySelector("[data-add-change]").addEventListener("click", add);
+  rows.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-change]");
+    if (button) button.closest(".change").replaceWith();
+  });
+  add();
+}
+
 function wire(root = document) {
   if (root !== document && root.matches("[data-refresh]")) refresh(root);
   $$("[data-refresh]", root).forEach(refresh);
   $$("input[data-slug-of]", root).forEach(slug);
   $$("form.drop", root).forEach(drop);
+  $$("[data-changes]", root).forEach(changes);
   if (root === document) $$("form#new").forEach(plan);
 }
 

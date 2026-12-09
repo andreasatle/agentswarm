@@ -38,10 +38,28 @@ class Placement(Frozen):
     unplaced: tuple[Finding, ...]  # findings no section holds (the references, say): shown, not fixed
 
 
+class Change(Frozen):
+    """One change as the studio's form gives it: the user's words, and where it applies, picked rather than
+    typed (the user, 2026-12-09: one row per change; a quote typed by hand in the one box failed to match)."""
+
+    text: str
+    section: str | None = None  # a section's title, from the document's own headings; None: anywhere
+    passage: str | None = None  # a passage to change, copied from the document
+
+    def instruction(self) -> str:
+        """The change in the form `UserRevisions.place` reads: a passage in quotes, a section by its title."""
+        if self.passage:
+            return f'At "{self.passage}": {self.text}'
+        if self.section:
+            return f"In the section {self.section}: {self.text}"
+        return self.text
+
+
 class UserRevisions:
     NAME: ClassVar[TeamName] = TeamName("user")
     QUOTED: ClassVar[re.Pattern[str]] = re.compile(r'"([^"]+)"|“([^”]+)”')
     HEADING: ClassVar[re.Pattern[str]] = re.compile(r"^#{1,6}\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*$", re.M)
+    SECTION: ClassVar[re.Pattern[str]] = re.compile(r"^##\s+(?:\d+(?:\.\d+)*\.?\s+)?(.+?)\s*$", re.M)
     MIN_TITLE = 6  # characters: a shorter heading ("Setup") is too likely to appear in passing
 
     def __init__(
@@ -61,6 +79,13 @@ class UserRevisions:
     def title(cls, text: str) -> str | None:
         heading = cls.HEADING.search(text)
         return heading.group(1).strip("*_ ") if heading is not None else None
+
+    @classmethod
+    def titles(cls, document: str) -> tuple[str, ...]:
+        """The document's section titles a change can name: its second-level headings, long enough for
+        `place` to find by title."""
+        found = (m.group(1).strip("*_ ") for m in cls.SECTION.finditer(document))
+        return tuple(t for t in found if len(t) >= cls.MIN_TITLE)
 
     @classmethod
     def missing(cls, instruction: str, document: str) -> str | None:

@@ -49,8 +49,25 @@
         {% for item in view.question.items %}
         <label class="tick"><input type="checkbox" name="keep" value="{{ loop.index }}" checked> {{ item }}</label>
         {% endfor %}
-        <label class="own"><span>Your changes, one per line (optional). Quote a passage in double quotes, or name a section, for a change there; anything else is a rule for the whole document.</span>
-          <textarea name="own" rows="4" placeholder='In "Why batching helps", drop the enumeration "first", "second" in the bullets'></textarea></label>
+        <div class="changes" data-changes>
+          <p>Your changes (optional): one per row, each with where it applies.</p>
+          <template>
+            <div class="change">
+              <label class="field"><span>Change</span>
+                <textarea name="change" rows="2" placeholder="Say plainly what should change"></textarea></label>
+              <label class="field"><span>Where</span>
+                <select name="where">
+                  <option value="">Anywhere it applies</option>
+                  {% for s in sections %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+                </select></label>
+              <label class="field"><span>Passage <small>optional: copied from the document, word for word</small></span>
+                <input name="passage"></label>
+              <button type="button" class="button small quiet" data-remove-change>Remove</button>
+            </div>
+          </template>
+          <div class="change-rows"></div>
+          <button type="button" class="button small" data-add-change>Add a change</button>
+        </div>
       </form>
       {% elif view.question.items %}
       <form id="scope" method="post" action="/runs/{{ name }}/answer" class="questions">

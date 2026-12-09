@@ -166,10 +166,22 @@ class TestStudio:
         assert (
             'name="title" required value="Sleep"' in page
         )  # the writers' title, to change before publishing
-        page = f.answer("revise", ticks="2", keep="2", own="No 'first', 'second' in bullets\n")
+        assert 'name="change"' in page and "Add a change" in page
+        reply = f.client.post(
+            "/runs/sleep-and-memory/answer",
+            data={
+                "choice": "revise",
+                "ticks": "2",
+                "keep": "2",
+                "change": ["No 'first', 'second' in bullets", "  ", "Hedge it"],
+                "where": ["", "", ""],
+                "passage": ["", "", "A nap helps"],
+            },
+        )
+        page = reply.text
         (revision,) = f.project.revisions
         assert [x.flaw for x in revision.findings] == ["Vague."]
-        assert revision.instructions == ("No 'first', 'second' in bullets",)
+        assert revision.instructions == ("No 'first', 'second' in bullets", 'At "A nap helps": Hedge it')
         assert "Approve publishing" in page and "your rounds of changes: 1" in page
 
     def test_the_history_reads_and_continues_from_an_earlier_pause(self, tmp_path: Path) -> None:

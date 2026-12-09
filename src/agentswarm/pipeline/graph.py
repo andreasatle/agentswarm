@@ -594,7 +594,7 @@ class DocumentPipeline:
             if missing is not None:
                 raise ValueError(
                     f'the passage "{missing[:80]}" isn\'t in the document word for word: copy it from the '
-                    "document, or leave out the quotes to make it a rule for the whole document"
+                    "document, or leave the passage out to place the change by its section, or anywhere"
                 )
 
     def answer(self, name: str, answer: Answer) -> DocumentRun:

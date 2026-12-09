@@ -28,6 +28,7 @@ from agentswarm.pipeline.policy import Policy
 from agentswarm.pipeline.run import Answer, Choice, RunRequest, RunView, Stage
 from agentswarm.pipeline.stages import Names, PageStage
 from agentswarm.studio.worker import Worker
+from agentswarm.teams.revisions import Change, UserRevisions
 from agentswarm.workspace.git import Commit, GitError
 
 
@@ -249,17 +250,22 @@ class Studio:
         keep: Annotated[list[int] | None, Form()] = None,
         ticks: Annotated[int, Form()] = 0,
         own: Annotated[str, Form()] = "",
+        change: Annotated[list[str] | None, Form()] = None,
+        where: Annotated[list[str] | None, Form()] = None,
+        passage: Annotated[list[str] | None, Form()] = None,
         title: Annotated[str | None, Form()] = None,
     ) -> Response:
         try:
             # a form with tick boxes says how many it showed; the unticked ones are left out
             kept = set(keep or ())
             drop = tuple(n for n in range(1, ticks + 1) if n not in kept)
+            rows = self.changes(change or [], where or [], passage or [])
             given = Answer(
                 choice=Choice(choice),
                 budget=float(budget) if self.number(budget) else None,
                 drop=drop,
-                add=tuple(line.strip() for line in own.splitlines() if line.strip()),
+                add=tuple(line.strip() for line in own.splitlines() if line.strip())
+                + tuple(c.instruction() for c in rows),
                 title=" ".join(title.split()) if title is not None else None,
             )
             self._pipeline.check(name, given)
@@ -268,6 +274,17 @@ class Studio:
         except (ValueError, ValidationError) as error:
             self._notices[name] = self.problem(error)
         return RedirectResponse(f"/runs/{name}", status_code=303)
+
+    @staticmethod
+    def changes(texts: list[str], wheres: list[str], passages: list[str]) -> tuple[Change, ...]:
+        """The publishing pause's rows of changes, one per change, each with where it applies; a row
+        without words is left out."""
+        rows = zip(texts, wheres + [""] * len(texts), passages + [""] * len(texts), strict=False)
+        return tuple(
+            Change(text=" ".join(t.split()), section=w.strip() or None, passage=" ".join(p.split()) or None)
+            for t, w, p in rows
+            if t.strip()
+        )
 
     def files(self, name: str, files: Annotated[list[UploadFile], File()]) -> Response:
         """Papers fetched by hand, into the run's sources folder, under the names they came with."""
@@ -392,8 +409,19 @@ class Studio:
             "removed": self._pipeline.removed_sources(name) if sourcing else [],
             "titles": self._pipeline.source_titles(name) if sourcing else {},
             "share": self.share(view),
+            "sections": self.sections(view) if not row else (),
             "timeline": self._pipeline.timeline(name) if view is not None and not busy and not row else None,
         }
+
+    @staticmethod
+    def sections(view: RunView | None) -> tuple[str, ...]:
+        """The titles a change at the publishing pause can be placed in, from the document itself."""
+        if view is None or view.question is None or not view.question.instructions:
+            return ()
+        document = view.run.document
+        return (
+            UserRevisions.titles(document.read_text()) if document is not None and document.is_file() else ()
+        )
 
     def form(self, request: Request, values: dict[str, str], error: str | None) -> Response:
         words = int(values["words"]) if values.get("words", "").isdigit() else self._policy.words

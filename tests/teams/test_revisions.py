@@ -3,7 +3,7 @@ from pathlib import Path
 from agentswarm.board.artifacts import ArtifactFactory
 from agentswarm.core.domain import OutlineEntry, SectionAssigned, Sized, TeamName
 from agentswarm.evaluation.redteam import Finding, FlawKind
-from agentswarm.teams.revisions import Placed, UserRevisions
+from agentswarm.teams.revisions import Change, Placed, UserRevisions
 from tests.support.harness import Harness
 
 SECTIONS = {
@@ -38,6 +38,19 @@ class TestUserRevisions:
         )
         assert experts.findings == (finding("Each expert receives Bk/E tokens"),) and why.findings == ()
         assert placement.unplaced == (finding("[^1]: plato.stanford.edu (n.d.)."),)  # the references
+
+    def test_a_change_from_the_form_goes_where_it_was_picked(self) -> None:
+        document = "# Batching\n\n" + "\n".join(SECTIONS.values()) + "## Notes\n"
+        titles = UserRevisions.titles(document)
+        assert titles == ("Why batching helps", "Experts under load")  # "Notes": too short to place by
+        picked = Change(text="Add an example", section=titles[1]).instruction()
+        quoted = Change(
+            text="Say why", section=titles[1], passage="read once for every request"
+        ).instruction()
+        anywhere = Change(text="Shorter sentences").instruction()
+        why, experts = UserRevisions.place((picked, quoted, anywhere), (), SECTIONS).sections
+        assert experts.instructions == (picked, anywhere)
+        assert why.instructions == (quoted, anywhere)  # the passage wins over the section picked
 
     def test_a_section_nothing_asks_about_is_left_alone(self) -> None:
         placement = UserRevisions.place(('Cut "read once for every request"',), (), SECTIONS)
