@@ -60,6 +60,7 @@ A worker (`llm/workers.py`) makes each call the same way:
 | [Reader (scoring a document): answers a hidden question from memory, to drop what it knows](#reader-scoring-a-document-answers-a-hidden-question-from-memory-to-drop-what-it-knows) | (`QuestionScore`) | `ReaderAnswer` |
 | [Grader (scoring a document): compares the reader's answer with the references](#grader-scoring-a-document-compares-the-readers-answer-with-the-references) | (`QuestionScore`) | `GradeAnswer` |
 | [Questioner (a tutorial's exam): writes held-out questions from the repository alone](#questioner-a-tutorials-exam-writes-held-out-questions-from-the-repository-alone) | (`RepositoryQuestioner`) | `WrittenQuestions` |
+| [Baseline tutorial (compared with the swarm's): one strong call writes the whole tutorial](#baseline-tutorial-compared-with-the-swarms-one-strong-call-writes-the-whole-tutorial) | (`TutorialBaseline`) | `BaselineTutorial` |
 | [Reader (scoring a tutorial): answers a hidden question from the tutorial alone](#reader-scoring-a-tutorial-answers-a-hidden-question-from-the-tutorial-alone) | (`TutorialScore`) | `ReaderAnswer` |
 | [Reader (scoring a tutorial): answers a hidden question from memory, to drop what it knows](#reader-scoring-a-tutorial-answers-a-hidden-question-from-memory-to-drop-what-it-knows) | (`TutorialScore`) | `ReaderAnswer` |
 | [Grader (scoring a tutorial): compares the reader's answer with the questioner's](#grader-scoring-a-tutorial-compares-the-readers-answer-with-the-questioners) | (`TutorialScore`) | `GradeAnswer` |
@@ -5181,6 +5182,89 @@ class Quote(Frozen):
 ### What happens to the answer
 
 `RepositoryQuestioner`: Writes the exam from the repository alone.
+
+## Baseline tutorial (compared with the swarm's): one strong call writes the whole tutorial
+
+### TutorialBaseline
+
+`agentswarm.evaluation.baseline.TutorialBaseline`: One strong call writes the tutorial the swarm writes in many. Version `efea8bfafa0a`.
+
+```text
+You write a tutorial for a code repository, as the brief in the data asks, from the repository's files and
+its map in the data. Write the whole tutorial in Markdown, with a title. Every command and code example is
+a fenced code block with its language (bash, python, ...), and runs as written, in order, from the
+repository's root, with no network keys; a block that can't run there gets the line
+<!-- not run: why --> just before it. Label output that is not meant to run as text. Cite the file a
+statement about the code comes from by its path, in backticks.
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "brief": "A tutorial on tomlparse, for a Python developer new to the repository, from the repository's files given as sources: ...",
+  "repository": "tomlparse",
+  "map": "tomlparse/__init__.py (12 lines)\n  def loads  lines 5-12",
+  "files": [
+    {
+      "path": "tomlparse/__init__.py",
+      "text": "\"\"\"A TOML parser.\"\"\"\n\ndef loads(text: str) -> dict:\n    ...\n"
+    }
+  ]
+}
+</data>
+```
+
+### Payload types
+
+```python
+class BaselineRequest(Frozen):
+    """The payload the baseline's writer receives."""
+
+    brief: str  # the swarm's own tutorial brief, for the same reader
+    repository: str
+    map: str
+    files: tuple[RepositoryFile, ...]
+
+
+class RepositoryFile(Frozen):
+    path: str
+    text: str
+```
+
+### Answer
+
+```python
+class BaselineTutorial(Frozen):
+    markdown: str = Field(description="the whole tutorial, in Markdown, with its code blocks fenced")
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "markdown": {
+      "description": "the whole tutorial, in Markdown, with its code blocks fenced",
+      "title": "Markdown",
+      "type": "string"
+    }
+  },
+  "required": [
+    "markdown"
+  ],
+  "title": "BaselineTutorial",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`TutorialBaseline`: One strong call writes the tutorial the swarm writes in many.
 
 ## Reader (scoring a tutorial): answers a hidden question from the tutorial alone
 

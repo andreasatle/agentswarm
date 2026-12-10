@@ -32,6 +32,7 @@ from agentswarm.core.domain import (
     Spent,
     Usage,
 )
+from agentswarm.evaluation.baseline import TutorialBaseline
 from agentswarm.evaluation.benchmark import Benchmark, BenchmarkCases, BenchmarkRound, ReaderJudge
 from agentswarm.evaluation.citations import Audited, CitationAudit
 from agentswarm.evaluation.commonmark import CommonMarkImport
@@ -131,6 +132,8 @@ class Cli:
         tutorial-questions REPO --reader TEXT --out DIR [--commit REF] [--count N]
                                                    a tutorial's held-out exam, from the repository alone
         tutorial-exam DOC --questions FILE [--votes N]   a tutorial scored by that exam, from it alone
+        tutorial-baseline REPO --topic TEXT --reader TEXT --out FILE [--commit REF]
+                                                   the baseline: one strong call writes the whole tutorial
         score CONFIG --root DIR [--extra DIR]...   how far the first shared level is through a test suite
         openrouter-models ID...                    model entries for OpenRouter models, with today's prices
         spend                                      today's spend of every run, per account, against the limits
@@ -246,6 +249,8 @@ class Cli:
                 return self.check_tutorial(args)
             case "tutorial-questions":
                 return self.tutorial_questions(args)
+            case "tutorial-baseline":
+                return self.tutorial_baseline(args)
             case "tutorial-exam":
                 return self.tutorial_exam(args)
             case "score":
@@ -787,6 +792,18 @@ class Cli:
         self._show(result.render(questions.all()))
         return 0
 
+    def tutorial_baseline(self, args: argparse.Namespace) -> int:
+        """The baseline a swarm's tutorial is compared with (evaluation/baseline.py): one call to the
+        template's planner model, with the swarm's own tutorial brief. Paid: one call."""
+        brief = Policy.load().tutorial_goal.format(topic=args.topic, reader=args.reader)
+        worker = MeteredModel("tutorial-baseline").worker()
+        text = asyncio.run(TutorialBaseline(worker).write(Path(args.repository), args.commit, brief))
+        out = Path(args.out).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text)
+        self._show(f"the baseline tutorial: {out} ({len(text.split())} words)")
+        return 0
+
     EXAM_READER = "haiku55"  # as the documents' exams: a cheap reader shows what the text conveys
     EXAM_GRADER = "referee"  # another family than the reader, at temperature 0 (scorer noise halved, 2026-10)
 
@@ -1271,6 +1288,12 @@ class Cli:
         asking.add_argument("--out", required=True, help="the folder for the questions, away from the run")
         asking.add_argument("--commit", default="HEAD", help="the commit to read (default HEAD)")
         asking.add_argument("--count", type=int, default=20, help="questions wanted (default 20)")
+        base = commands.add_parser("tutorial-baseline", help="one strong call writes the whole tutorial")
+        base.add_argument("repository", help="the git repository the tutorial is about")
+        base.add_argument("--topic", required=True, help="what the tutorial teaches, as for a run")
+        base.add_argument("--reader", required=True, help="who the tutorial is for and what they know")
+        base.add_argument("--out", required=True, help="the Markdown file to write")
+        base.add_argument("--commit", default="HEAD", help="the commit to read (default HEAD)")
         exam = commands.add_parser("tutorial-exam", help="score a tutorial by the exam's questions")
         exam.add_argument("doc", help="the tutorial, a Markdown file")
         exam.add_argument("--questions", required=True, help="questions.json from tutorial-questions")

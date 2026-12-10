@@ -28,6 +28,7 @@ from agentswarm.core.domain import (
     Severity,
     TeamName,
 )
+from agentswarm.evaluation.baseline import BaselineRequest, BaselineTutorial, TutorialBaseline
 from agentswarm.evaluation.benchmark import JudgeReport, JudgeRequest, ReaderJudge
 from agentswarm.evaluation.citations import CitationAnswer, CitationAudit, CitationRequest, CitedSource
 from agentswarm.evaluation.exam import (
@@ -275,6 +276,17 @@ class SampleData:
             question="Which dataset do they train on?",
             answer="The Penn Treebank.",
             references=("PTB", "Penn Treebank Wall Street Journal section"),
+        )
+
+    @classmethod
+    def baseline(cls) -> BaselineRequest:
+        asked = cls.questioner()
+        return BaselineRequest(
+            brief="A tutorial on tomlparse, for a Python developer new to the repository, from the "
+            "repository's files given as sources: ...",
+            repository=asked.repository,
+            map=asked.map,
+            files=asked.files,
         )
 
     @classmethod
@@ -803,6 +815,14 @@ class PromptCatalogue:
                 RepositoryQuestioner,
                 SampleData.questioner(),
                 WrittenQuestions,
+                None,
+            ),
+            CallFamily(
+                "Baseline tutorial (compared with the swarm's): one strong call writes the whole tutorial",
+                (Caller("", TutorialBaseline, TutorialBaseline.INSTRUCTIONS),),
+                TutorialBaseline,
+                SampleData.baseline(),
+                BaselineTutorial,
                 None,
             ),
             CallFamily(
