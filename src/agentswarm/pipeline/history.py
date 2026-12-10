@@ -6,6 +6,7 @@ them. A first step toward goal 16 (work set off by change): a change redoes ever
 made at, not yet only what it touches."""
 
 import shutil
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
@@ -123,8 +124,13 @@ class RunFiles:
 
     @staticmethod
     def remove(path: Path) -> None:
+        """A folder is renamed aside first, in one step, and deleted there: a page view that read the sources
+        before going back began wrote its reading list into the folder while it was being deleted, which
+        stopped the deletion halfway ("Directory not empty", 2026-12-10)."""
         if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
+            aside = path.with_name(f".{path.name}.{uuid.uuid4().hex}.removed")
+            path.rename(aside)
+            shutil.rmtree(aside, ignore_errors=True)
         elif path.exists() or path.is_symlink():
             path.unlink()
 

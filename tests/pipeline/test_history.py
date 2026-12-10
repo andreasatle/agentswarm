@@ -96,3 +96,13 @@ class TestHistory:
         runs.continue_from("sleep", moments[1].id)
         with pytest.raises(ValueError, match="at that moment now"):
             runs.continue_from("sleep", runs.history("sleep")[-1].id)
+
+
+class TestRunFiles:
+    def test_a_moment_without_sources_takes_them_away_and_leaves_nothing_aside(self, tmp_path: Path) -> None:
+        files = RunFiles(tmp_path)
+        files.save("questions")
+        (tmp_path / "sources").mkdir()
+        (tmp_path / "sources" / "papers.json").write_text("{}")
+        files.restore("questions")
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["history"]
