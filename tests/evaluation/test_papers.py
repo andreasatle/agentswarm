@@ -26,6 +26,7 @@ from agentswarm.evaluation.papers import (
     TavilySearch,
     ThreadAnswer,
     WebPage,
+    WiderTitles,
     WikipediaSearch,
 )
 from agentswarm.llm.workers import Toolbox
@@ -1027,3 +1028,47 @@ class TestKnownTitles:
         folder = await PaperFinder(worker, search, reader=FakeReader()).find("judges", "ML", 5, tmp_path)
         assert [c.id for c in picks[1].candidates] == ["2410.21819"]  # found by its title, not the query
         assert folder.progress == (1, 2)
+
+
+class TestWiderTitles:
+    """A well-known paper the run's service lacks is looked up further (rsi-requirements, 2026-12-08: Good
+    1965 and Schmidhuber's Goedel machine, not on arXiv, added by hand)."""
+
+    GOOD = "Speculations Concerning the First Ultraintelligent Machine"
+    PDF = "https://example.edu/~good/speculations.pdf"
+    FOUND = json.dumps(
+        {
+            "results": [
+                {"url": PDF, "title": GOOD, "content": "I. J. Good, 1965."},
+                {"url": "https://example.org/essay.pdf", "title": "On superintelligence", "content": "Good"},
+                {"url": "https://example.org/good-1965", "title": GOOD, "content": "a page about it"},
+            ]
+        }
+    ).encode()
+
+    class Catalogue:
+        def catalogued(self, title: str) -> Candidate | None:
+            good = TestWiderTitles.GOOD
+            return paper("W1", good).model_copy(update={"year": 1965}) if title == good else None
+
+    def test_a_title_the_run_lacks_comes_from_another_index_and_downloads_there(self, tmp_path: Path) -> None:
+        own = FakeSearch({"q": [paper("1")]})
+        other = FakeSearch({}, {"Ragas": paper("W2", "Ragas")})
+        wider = WiderTitles(own, (other,))
+        assert wider.search("q", 5) == [paper("1")]  # keyword searches stay the run's own
+        ragas = wider.titled("Ragas")
+        assert ragas is not None and wider.titled("Unknown") is None
+        wider.download(ragas, tmp_path / "r.pdf")
+        assert other.downloaded == ["W2"] and own.downloaded == []
+
+    def test_else_the_catalogue_record_with_the_open_pdfs_the_web_has(self) -> None:
+        web = Answering({"/search": self.FOUND})
+        wider = WiderTitles(FakeSearch({}), (), self.Catalogue(), web)
+        good = wider.titled(self.GOOD)
+        assert good is not None and (good.id, good.year) == ("W1", 1965)
+        assert good.pdfs == (self.PDF,)  # a PDF that names the title; not an essay citing it, nor a page
+        assert web.asked[0][1].model_dump()["query"] == f'"{self.GOOD}" pdf'
+
+    def test_without_a_web_search_the_record_is_still_offered_for_the_user_to_fetch(self) -> None:
+        good = WiderTitles(FakeSearch({}), (), self.Catalogue()).titled(self.GOOD)
+        assert good is not None and good.pdfs == ()

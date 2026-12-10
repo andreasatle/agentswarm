@@ -690,6 +690,25 @@ class TavilySearch(Fetching):
         said = said.over(PageMetadata(title=Candidate.web_title(paper.title)))
         return WebPage(self._catalogue).catalogued(said).onto(paper)  # its title without "... - PyTorch" too
 
+    def pdfs(self, title: str) -> tuple[str, ...]:
+        """Open PDFs of the paper with this title, found on the web: an author's page or a university's
+        repository often serves what the indexes don't (2026-12-08, rsi-requirements: Good 1965 and
+        Schmidhuber's Goedel machine, added by hand). Only results that name the title and are PDFs."""
+        found = TavilyResults.model_validate_json(
+            self.post("/search", TavilyQuery(query=f'"{title}" pdf', max_results=self.PDF_RESULTS))
+        )
+        wanted = {w for w in self.words(title) if len(w) > 3}
+        links: list[str] = []
+        for result in found.results:
+            named = set(self.words(f"{result.title} {result.content} {result.url}"))
+            is_pdf = urllib.parse.urlparse(result.url).path.lower().endswith(".pdf")
+            if is_pdf and wanted and len(wanted & named) >= self.NAMED * len(wanted):
+                links.append(result.url)
+        return tuple(links)
+
+    PDF_RESULTS = 8
+    NAMED = 0.8  # share of the title's longer words a result must name: not a paper that only cites it
+
 
 class PageMetadata(Frozen):
     """What a page or PDF says about itself; each field empty where it says nothing."""
@@ -987,6 +1006,63 @@ class WebPage(Fetching):
         return title
 
 
+class WiderTitles:
+    """A run's search, with the well-known papers its plan names looked up beyond it. The planner names the
+    canonical papers of a topic, but a run searches one service, and a title it lacks was dropped: Good's 1965
+    paper and Schmidhuber's Goedel machine aren't on arXiv, and the user added them by hand (rsi-requirements,
+    2026-12-08; local-coding-models, 2026-11-27). So a title the run's service lacks is looked up in the other
+    indexes, then in the catalogue (open or not) with an open PDF found on the web; a record with no PDF
+    anywhere is still offered, for the user to fetch. Keyword searches stay the run's own."""
+
+    def __init__(
+        self,
+        own: PaperSearch,
+        indexes: Sequence[PaperSearch],
+        catalogue: Catalogue | None = None,
+        web: TavilySearch | None = None,
+    ) -> None:
+        self._own = own
+        self._indexes = tuple(indexes)
+        self._catalogue = catalogue
+        self._web = web
+        self._fetch = Fetching()  # a PDF found on the web, under a catalogue's record
+        self._from: dict[str, PaperSearch | Fetching] = {}  # who found a paper the run's service didn't
+
+    def search(self, query: str, limit: int) -> list[Candidate]:
+        return self._own.search(query, limit)
+
+    def titled(self, title: str) -> Candidate | None:
+        for index in (self._own, *self._indexes):
+            try:
+                found = index.titled(title)
+            except OSError:  # a service that is down: the next may have it
+                continue
+            if found is not None:
+                if index is not self._own:
+                    self._from[found.id] = index
+                return found
+        return self.elsewhere(title)
+
+    def elsewhere(self, title: str) -> Candidate | None:
+        """The catalogue's record of the title with the open PDFs the web has of it."""
+        try:
+            record = self._catalogue.catalogued(title) if self._catalogue is not None else None
+            if record is None:
+                return None
+            pdfs = self._web.pdfs(record.title) if self._web is not None else ()
+        except OSError:
+            return None
+        found = record.model_copy(update={"pdfs": (*pdfs, *record.pdfs)})
+        self._from[found.id] = self._fetch
+        return found
+
+    def download(self, paper: Candidate, path: Path) -> None:
+        self._from.get(paper.id, self._own).download(paper, path)
+
+    def described(self, paper: Candidate) -> Candidate:
+        return self._from.get(paper.id, self._own).described(paper)
+
+
 class PaperSource(StrEnum):
     OPENALEX = "openalex"  # every field
     ARXIV = "arxiv"  # machine learning, physics, maths: every paper open
@@ -1002,13 +1078,20 @@ class PaperSource(StrEnum):
     def search(self) -> PaperSearch:
         match self:
             case PaperSource.OPENALEX:
-                return OpenAlexSearch()
+                return WiderTitles(OpenAlexSearch(), (ArxivSearch(),), OpenAlexSearch(), self.pdf_finder())
             case PaperSource.ARXIV:
-                return ArxivSearch()
+                return WiderTitles(ArxivSearch(), (OpenAlexSearch(),), OpenAlexSearch(), self.pdf_finder())
             case PaperSource.WIKIPEDIA:
                 return WikipediaSearch()
             case PaperSource.WEB:
-                return TavilySearch(OpenAlexSearch(), papers=(ArxivSearch(), OpenAlexSearch()))
+                web = TavilySearch(OpenAlexSearch(), papers=(ArxivSearch(), OpenAlexSearch()))
+                return WiderTitles(web, (), OpenAlexSearch(), web)
+
+    @staticmethod
+    def pdf_finder() -> TavilySearch | None:
+        """The web search that finds a paper's open PDF, when its key is set: without one, a title no index
+        has is still offered from the catalogue, for the user to fetch."""
+        return TavilySearch() if os.environ.get(TavilySearch.KEY) else None
 
 
 class QueryRequest(Frozen):
@@ -1243,7 +1326,7 @@ class ReadingFolder(Frozen):
         return re.sub(r"[^a-z0-9]", "", text.lower()) or "-"
 
     def render(self) -> str:
-        lines = [f"# Papers for: {self.topic}", ""]
+        lines = [f"# Sources for: {self.topic}", ""]
         for n, f in enumerate(self.papers, 1):
             authors = ", ".join(f.paper.authors[:3]) + (" et al." if len(f.paper.authors) > 3 else "")
             where = f.paper.venue or f.paper.id
