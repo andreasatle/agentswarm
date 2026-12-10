@@ -440,6 +440,19 @@ class TestRunning:
                 runs.answer("sleep", Answer(choice=Choice.YES))
         assert not runs.view("sleep").running
 
+    def test_the_sources_folder_is_not_written_while_a_step_runs(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, ListingSources(ledger))
+        run = begin(runs, request(), tmp_path)
+        listing = run.sources / ReadingFolder.LISTING
+        assert run.stage is Stage.SOURCES and (run.sources / ReadingFolder.RECORDS).is_file()
+        listing.unlink(missing_ok=True)
+        with Working(tmp_path):
+            runs.view("sleep")
+        assert not listing.exists()  # going back to a pause deletes this folder meanwhile
+        runs.view("sleep")
+        assert listing.exists()  # refreshed once nothing runs
+
     def test_a_marker_left_by_a_dead_process_is_not_running(self, tmp_path: Path) -> None:
         (tmp_path / Working.NAME).write_text("999999999")
         assert not Working(tmp_path).active()

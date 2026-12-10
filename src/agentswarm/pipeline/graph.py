@@ -772,15 +772,17 @@ class DocumentPipeline:
         return self._stages.spending.spent(self.run(name))
 
     def view(self, name: str) -> RunView:
-        run, question = self.run(name), self.waiting(name)
-        if question is not None and question.title == self.SOURCES_QUESTION:
+        run, question, running = self.run(name), self.waiting(name), self.running(name)
+        if question is not None and question.title == self.SOURCES_QUESTION and not running:
+            # not while a step runs: refreshing writes the reading list into the sources folder, and going
+            # back to an earlier pause was deleting that folder then ("Directory not empty", 2026-12-10)
             question = question.model_copy(update={"details": self.current(run, question.details)})
         return RunView(
             run=run,
             spent=self.spent(name),
             question=question,
             failure=self.failed(name),
-            running=self.running(name),
+            running=running,
         )
 
     def report(self, name: str) -> str:
