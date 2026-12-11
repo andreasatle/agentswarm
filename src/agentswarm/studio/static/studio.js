@@ -32,6 +32,19 @@ function refresh(element) {
   }, every);
 }
 
+function watch(element) {
+  // data-watch: a page left open at a pause reloads once the run has moved on, as when it was answered in
+  // another tab (the user, 2026-12-11: a stale page still asked for sources already approved)
+  setTimeout(async () => {
+    if (!document.body.contains(element)) return;
+    try {
+      const reply = await fetch(element.dataset.watch);
+      if (reply.ok && (await reply.text()) !== element.dataset.moment) return location.reload();
+    } catch (error) { /* the studio restarting: try again */ }
+    watch(element);
+  }, 5000);
+}
+
 function plan(form) {
   const box = document.querySelector(`[data-plan-of="${form.id}"]`);
   if (!box) return;
@@ -97,6 +110,8 @@ function changes(box) {
 function wire(root = document) {
   if (root !== document && root.matches("[data-refresh]")) refresh(root);
   $$("[data-refresh]", root).forEach(refresh);
+  if (root !== document && root.matches("[data-watch]")) watch(root);
+  $$("[data-watch]", root).forEach(watch);
   $$("input[data-slug-of]", root).forEach(slug);
   $$("form.drop", root).forEach(drop);
   $$("[data-changes]", root).forEach(changes);

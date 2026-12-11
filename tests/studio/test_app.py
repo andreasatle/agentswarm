@@ -102,6 +102,15 @@ class TestStudio:
         assert "The page is written" in page and "homepage" not in page
         assert "page written" in f.client.get("/").text  # a finished run in the list shows its stage
 
+    def test_a_page_left_open_at_a_pause_learns_when_the_run_moves_on(self, tmp_path: Path) -> None:
+        f = Fixture(tmp_path)
+        f.start()
+        page = f.client.get("/runs/sleep-and-memory").text
+        moment = f.client.get("/runs/sleep-and-memory/moment").text
+        assert moment == "waiting: Approve the sources" and f'data-moment="{moment}"' in page
+        f.answer("yes")  # as from another tab
+        assert f.client.get("/runs/sleep-and-memory/moment").text == "waiting: Approve publishing"
+
     def test_a_tutorial_from_a_repository_starts_at_its_sources(self, tmp_path: Path) -> None:
         f = Fixture(tmp_path)
         repository = TutorialRepository.target(tmp_path / "repo").repository

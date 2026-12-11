@@ -10,7 +10,7 @@ from typing import Annotated, Any, ClassVar
 import markdown
 import uvicorn
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -123,6 +123,7 @@ class Studio:
         app.add_api_route("/plan", self.plan, methods=["GET"], **page)
         app.add_api_route("/runs/{name}", self.run, methods=["GET"], **page)
         app.add_api_route("/runs/{name}/panel", self.panel, methods=["GET"], **page)
+        app.add_api_route("/runs/{name}/moment", self.moment, methods=["GET"], **page)
         app.add_api_route("/runs/{name}/answer", self.answer, methods=["POST"], **page)
         app.add_api_route("/runs/{name}/files", self.files, methods=["POST"], **page)
         app.add_api_route("/runs/{name}/sources/remove", self.remove, methods=["POST"], **page)
@@ -241,6 +242,18 @@ class Studio:
         if not self._pipeline.exists(name) and self._worker.busy(name) is None:
             return self.missing(request, name)
         return self.render(request, "_panel.html", **self.context(name))
+
+    def moment(self, name: str) -> Response:
+        """Where the run is, in one short line: a page left open at a pause asks this every few seconds and
+        reloads when it changes, as when the run was answered from another tab (the user, 2026-12-11: a
+        stale page still asked for the sources after they were approved)."""
+        return PlainTextResponse(self.where(name))
+
+    def where(self, name: str) -> str:
+        if self._worker.busy(name) is not None:
+            return "working"
+        question = self._pipeline.waiting(name) if self._pipeline.exists(name) else None
+        return f"waiting: {question.title}" if question is not None else "idle"
 
     def answer(
         self,
@@ -401,6 +414,7 @@ class Studio:
             "error": None if busy else error,
             "board": board,
             "status": self.status(view, busy, error),
+            "moment": None if row else self.where(name),
             "notice": None if row else self._notices.pop(name, None),
             "sourcing": sourcing,
             "sources": [p.name for p in DocumentImport.files([view.run.sources])]

@@ -1,4 +1,4 @@
-<div id="panel"{% if busy %} data-refresh="/runs/{{ name }}/panel" data-replace="outer" data-every="3000"{% endif %}>
+<div id="panel"{% if busy %} data-refresh="/runs/{{ name }}/panel" data-replace="outer" data-every="3000"{% elif moment %} data-watch="/runs/{{ name }}/moment" data-moment="{{ moment }}"{% endif %}>
 <div class="heading run-heading">
   <div>
     <h1>{{ view.run.headline if view else name }}</h1>
