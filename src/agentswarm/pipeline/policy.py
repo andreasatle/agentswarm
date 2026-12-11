@@ -37,7 +37,7 @@ class Policy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     papers: int = Field(default=5, gt=0)  # sources the finder picks
-    words: int = Field(default=5000, gt=0)  # the document's length cap, unless the run says otherwise
+    words: int = Field(default=3000, gt=0)  # the document's length cap, unless the run says otherwise
     review_threshold: float = Field(default=0.9, gt=0, le=1)  # fully supported citations wanted
     # The review's rounds (every cited statement checked, ruled on and fixed), in one review after the first
     # audit; 0: no review. Two (the user, 2026-11-10): the second fixes what the first's revisions missed
