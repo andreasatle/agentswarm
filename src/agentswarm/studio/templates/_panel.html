@@ -1,8 +1,11 @@
 <div id="panel"{% if busy %} data-refresh="/runs/{{ name }}/panel" data-replace="outer" data-every="3000"{% endif %}>
 <div class="heading run-heading">
   <div>
-    <h1>{{ view.run.request.topic if view else name }}</h1>
-    {% if view %}<p class="muted">for {{ view.run.request.reader }}</p>{% endif %}
+    <h1>{{ view.run.headline if view else name }}</h1>
+    {% if view %}<p class="muted">for {{ view.run.request.reader }}</p>
+    {% if view.run.request.topic|length > view.run.headline|length %}
+    <details class="brief"><summary>The brief</summary><p>{{ view.run.request.topic }}</p></details>
+    {% endif %}{% endif %}
   </div>
   {% if view %}
   <div class="spend">

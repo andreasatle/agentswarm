@@ -245,3 +245,25 @@ class TestDocumentCommands:
         )
         assert cli.dispatch(["approve", "sleep-and-memory", "--choice", "budget"]) == 2  # needs --budget
         assert cli.dispatch(["approve", "sleep-and-memory"]) == 0 and "page written" in shown[-1]
+
+
+class TestDocumentRun:
+    @staticmethod
+    def run(topic: str, folder: Path) -> DocumentRun:
+        return DocumentRun(
+            request=RunRequest(name="r", topic=topic, reader="a reader", budget=1.0), folder=folder
+        )
+
+    def test_the_headline_is_the_topics_first_sentence_cut_short(self, tmp_path: Path) -> None:
+        brief = (
+            "Is abc proved? An explainer with a verdict, for a reader who wants to know where things stand."
+        )
+        assert self.run(brief, tmp_path).headline == "Is abc proved?"
+        long = self.run("word " * 60 + "end.", tmp_path).headline
+        assert long.endswith("…") and len(long) <= 111
+
+    def test_the_headline_is_the_documents_title_once_written(self, tmp_path: Path) -> None:
+        document = tmp_path / "document.md"
+        document.write_text("# Is abc Proved?\n\ntext\n")
+        run = self.run("A long brief. With more.", tmp_path).model_copy(update={"document": document})
+        assert run.headline == "Is abc Proved?"

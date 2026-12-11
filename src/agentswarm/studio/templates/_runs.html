@@ -11,7 +11,7 @@
     <a class="run-row" href="/runs/{{ r.name }}">
       <span class="status-dot {{ r.status }}" aria-hidden="true"></span>
       <span class="run-main">
-        <b>{{ r.view.run.request.topic if r.view else r.name }}</b>
+        <b>{{ r.view.run.headline if r.view else r.name }}</b>
         <span class="muted">{{ r.name }}</span>
       </span>
       <span class="run-state">
