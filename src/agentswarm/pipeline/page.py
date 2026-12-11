@@ -38,13 +38,12 @@ class PageRenderer:
             "--accent:#7fc4ae;--rule:#2b2c29}",
             'body{background:var(--bg);color:var(--fg);font:17px/1.6 Georgia,"Iowan Old Style",serif;'
             "max-width:46rem;margin:0 auto;padding:2.5rem 16px 4rem}",
-            "h1{font-size:1.9rem;line-height:1.25;margin:0 0 .4rem}"
+            "h1{font-size:1.75rem;font-weight:normal;line-height:1.25;margin:0 0 .5rem}"
             "h2{font-size:1.25rem;margin:2.2rem 0 .6rem;"
             "border-top:1px solid var(--rule);padding-top:1.2rem}",
             "p{margin:.55rem 0}code{font-size:.85em;color:var(--muted)}a{color:var(--accent)}"
             "p,li{overflow-wrap:break-word}",
-            ".note{color:var(--muted);font-size:.95rem;border-left:3px solid var(--accent);"
-            "padding-left:.8rem;margin:1rem 0 2rem}",
+            ".note{color:var(--muted);font-size:.85rem;line-height:1.5;margin:0 0 2rem}",
             "table{border-collapse:collapse;font-size:.9rem;margin:1rem 0;display:block;overflow-x:auto;"
             "position:relative}"
             "th,td{border:1px solid var(--rule);padding:.35rem .5rem;vertical-align:top}",
