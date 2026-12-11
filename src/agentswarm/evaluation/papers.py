@@ -1326,7 +1326,10 @@ class ReadingFolder(Frozen):
         return re.sub(r"[^a-z0-9]", "", text.lower()) or "-"
 
     def render(self) -> str:
-        lines = [f"# Sources for: {self.topic}", ""]
+        lines = [
+            "# Sources",
+            "",
+        ]  # not the topic: a whole brief as a heading went unread (the user, 2026-12-11)
         for n, f in enumerate(self.papers, 1):
             authors = ", ".join(f.paper.authors[:3]) + (" et al." if len(f.paper.authors) > 3 else "")
             where = f.paper.venue or f.paper.id

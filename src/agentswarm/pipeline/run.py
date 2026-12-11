@@ -162,7 +162,7 @@ class DocumentRun(BaseModel):
     @property
     def headline(self) -> str:
         """What the studio shows as the run's heading: the document's title once there is one, else the
-        topic's first sentence, cut short (the user, 2026-12-11: a whole brief as a bold heading went unread)."""
+        topic's first sentence, cut short (the user, 2026-12-11: a whole brief as a heading went unread)."""
         if self.title or self.heading:
             return self.title or self.heading
         most = 110  # characters (a constant on the class would be read by LangGraph as part of the state)
