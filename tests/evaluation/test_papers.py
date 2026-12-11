@@ -112,6 +112,16 @@ class TestArxivSearch:
         names = ("GLM-4. 5 Team", " :", "Aohan Zeng")
         assert [ArxivSearch.author(n) for n in names] == ["GLM-4.5 Team", "", "Aohan Zeng"]
 
+    def test_a_person_split_in_two_is_one_author_again(self) -> None:
+        # arXiv's record of V-JEPA 2 (2506.09985); a one-word team name or an initial stays apart
+        names = ["Russell Howes", "Mojtaba", "Komeili", "Matthew Muckley", "DeepSeek-AI"]
+        assert ArxivSearch.joined(names) == (
+            "Russell Howes",
+            "Mojtaba Komeili",
+            "Matthew Muckley",
+            "DeepSeek-AI",
+        )
+
     def test_an_atom_entry_becomes_a_candidate_without_its_version(self) -> None:
         [found] = ArxivSearch.parse(FEED)
         assert found.id == "2305.20050" and found.year == 2023

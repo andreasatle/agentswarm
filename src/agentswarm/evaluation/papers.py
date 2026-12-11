@@ -326,16 +326,30 @@ class ArxivSearch(Fetching):
                     venue=f"arXiv preprint {match.group(1)}",
                     pdfs=(cls.PDF.format(id=match.group(1)),),
                     title=" ".join(entry.findtext("a:title", "", cls.ATOM).split()),
-                    authors=tuple(
-                        name
-                        for a in entry.findall("a:author", cls.ATOM)
-                        if (name := cls.author(a.findtext("a:name", "", cls.ATOM)))
+                    authors=cls.joined(
+                        [
+                            name
+                            for a in entry.findall("a:author", cls.ATOM)
+                            if (name := cls.author(a.findtext("a:name", "", cls.ATOM)))
+                        ]
                     ),
                     year=int(entry.findtext("a:published", "0000", cls.ATOM)[:4]),
                     abstract=" ".join(entry.findtext("a:summary", "", cls.ATOM).split()),
                 )
             )
         return found
+
+    @staticmethod
+    def joined(names: list[str]) -> tuple[str, ...]:
+        """One person arXiv split in two: V-JEPA 2 (2506.09985) lists "Mojtaba" and "Komeili" as two, cited
+        as "Mojtaba, Komeili" (every-swirl, 2026-12-10). Two one-word names in a row are one name."""
+        people: list[str] = []
+        for name in names:
+            if people and " " not in name and " " not in people[-1] and not people[-1].endswith("."):
+                people[-1] = f"{people[-1]} {name}"
+            else:
+                people.append(name)
+        return tuple(people)
 
     @staticmethod
     def author(name: str) -> str:
