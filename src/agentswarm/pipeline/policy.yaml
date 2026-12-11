@@ -17,10 +17,8 @@ goal: >-
   derive the important results where the sources allow; give a concrete example where it helps. Explain why
   each method or idea works and which limitation of earlier ones it addresses, and keep apart what is
   proven, what is shown by experiments, and what is the authors' hypothesis. Include a section that compares
-  the main approaches side by side. Prefer understanding to exhaustive numbers. Open with a short first
-  section that gives the answer at once, as three to five short bullet points, one claim each, and don't
-  describe the document itself (its labels, its plan) anywhere in the text. End with a short summary and a
-  few questions the reader can answer to check their understanding.
+  the main approaches side by side. Prefer understanding to exhaustive numbers. End with a short summary and
+  a few questions the reader can answer to check their understanding.
 tutorial_goal: >-
   A tutorial on {topic}, for {reader}, from the repository's files given as sources: its code at one commit,
   each file with its lines numbered, and a map of the repository. Take the reader from nothing to using the

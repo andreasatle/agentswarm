@@ -116,7 +116,7 @@ class TestPageStage:
     def test_the_page_goes_beside_the_run(self, tmp_path: Path) -> None:
         page = PageStage().publish(run(tmp_path), Policy.load())
         assert page == tmp_path / "page.html"
-        assert "80% of sampled citations fully supported" in page.read_text()
+        assert "80% of cited statements fully supported" in page.read_text()
 
     def test_the_users_title_replaces_the_writers_and_nothing_else(self, tmp_path: Path) -> None:
         titled = run(tmp_path).model_copy(update={"title": "Sleep:  a short  title"})

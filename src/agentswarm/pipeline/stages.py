@@ -3,7 +3,6 @@ the citation audit, the page). The graph (graph.py) only orders them and pauses 
 has a Protocol so the graph can be tested with fakes."""
 
 import asyncio
-import html
 import shutil
 from collections.abc import Callable
 from datetime import date
@@ -437,17 +436,19 @@ class PageStage:
 
     @staticmethod
     def note(run: DocumentRun) -> str:
-        """One short line under the title, not a paragraph (the user, 2026-12-11: too much text on top)."""
         audit = run.audits[-1] if run.audits else None
+        rounds = f"{run.reviews} round{'s' if run.reviews != 1 else ''}"
         checked = (
-            f"{audit.share:.0%} of sampled citations fully supported"
+            f" After {rounds} of fact review, a sampled audit found {audit.share:.0%} of cited statements "
+            "fully supported by their source."
             if audit is not None
-            else "citations not audited"
+            else " Its citations were not audited."
         )
         return (
-            f"By AgentSwarm, {date.today():%d %B %Y}, for {html.escape(run.request.reader)} · "
-            f"from sources the user approved · {checked} · not reviewed by an expert · "
-            '<a href="/work/agentswarm">About AgentSwarm</a>'
+            f"Written by AgentSwarm on {date.today():%d %B %Y} for {run.request.reader}, from sources it "
+            f"found and the user approved (listed under References).{checked} Not reviewed by an expert: "
+            "read it as a guide to its sources, not a substitute for them. "
+            '<a href="/work/agentswarm">About AgentSwarm</a>.'
         )
 
 
