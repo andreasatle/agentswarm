@@ -852,6 +852,10 @@ class WebPage(Fetching):
                 break
         owner = cls.REPOSITORY.match(url)
         named = next((v for k, v in metas if k == "og:site_name" and v), "")
+        # a site's name that is a folder of its address is a generator's default, not a publisher: Jekyll
+        # named a Portland State course page "courses" (ai-security, 2026-12-11: cited as by "courses")
+        if named.lower() in urllib.parse.urlparse(url).path.lower().split("/"):
+            named = ""
         return PageMetadata(
             title=title,
             authors=authors or linked.authors,

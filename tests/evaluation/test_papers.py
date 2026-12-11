@@ -481,6 +481,15 @@ class TestWebPage:
         assert page.reference("btx").authors == "Sukhbaatar, S., Golovneva, O."
         assert WebPage.landing("https://lean-lang.org/papers/lean4.pdf") is None
 
+    def test_a_site_name_that_is_a_folder_of_the_address_is_no_publisher(self) -> None:
+        jekyll = b'<meta property="og:site_name" content="courses" /><title>Threat Modeling</title>'
+        url = "https://web.cecs.pdx.edu/~dmcgrath/courses/F26/introsec/threat-modeling.html"
+        assert WebPage.metadata(url, jekyll).organisation == ""
+        nvidia = b'<meta property="og:site_name" content="NVIDIA Technical Blog" />'
+        assert WebPage.metadata("https://developer.nvidia.com/blog/x", nvidia).organisation == (
+            "NVIDIA Technical Blog"
+        )
+
     def test_a_blogs_schema_org_data_names_its_people_or_its_body_and_its_date(self) -> None:
         nvidia = (
             b'<meta property="og:site_name" content="NVIDIA Technical Blog" />'
