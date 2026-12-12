@@ -1005,14 +1005,18 @@ class WebPage(Fetching):
     @classmethod
     def first_title(cls, text: str) -> str:
         """A title from a PDF's first lines, joined where it breaks: after "and", "of"... ("The Lean 4 Theorem
-        Prover and / Programming Language"), after a colon, or between capitals ("HISTORY OF INTERACTIVE
-        THEOREM / PROVING"), and an all-capitals title in title case."""
+        Prover and / Programming Language") or before one in lower case ("... Solving / with Large Language
+        Models"), after a colon, or between capitals ("HISTORY OF INTERACTIVE THEOREM / PROVING"), and an
+        all-capitals title in title case."""
         lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()][:3]
         title = lines[0].rstrip(cls.MARKS) if lines else ""
         for line in lines[1:]:
             joins = (
                 title.rsplit(" ", 1)[-1].lower() in cls.JOINING
                 or title.endswith(":")  # "Branch-Train-MiX: / Mixing Expert LLMs into ..." (moe-systems-2)
+                # or the next line goes on with a small word: "Tree of Thoughts: Deliberate Problem Solving /
+                # with Large Language Models", cut, missed by the catalogue, cited as its site (2026-12-12)
+                or line.split(" ", 1)[0] in cls.JOINING
                 or (title.isupper() and line.isupper())
             )
             if not joins:

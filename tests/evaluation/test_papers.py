@@ -597,6 +597,15 @@ class TestWebPage:
         assert WebPage.first_title("Branch-Train-MiX:\nMixing Expert LLMs\nSainbayar Sukhbaatar") == (
             "Branch-Train-MiX: Mixing Expert LLMs"
         )
+        tot = "Tree of Thoughts: Deliberate Problem Solving\nwith Large Language Models\nShunyu Yao"
+        assert (
+            WebPage.first_title(tot)
+            == "Tree of Thoughts: Deliberate Problem Solving with Large Language Models"
+        )
+        assert (
+            WebPage.first_title("Deliberate Problem Solving\nWith Kind Regards")
+            == "Deliberate Problem Solving"
+        )
 
     def test_a_page_names_its_authors_year_and_title_in_its_citation_metadata(self) -> None:
         page = (
