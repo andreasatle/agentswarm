@@ -1394,7 +1394,8 @@ class PaperFinder:
     docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source
     and the passage that answer it, a passage plain code finds in that source; for the threads none answers it
     writes narrower queries, whose new results are picked from for those threads only. It stops when every
-    thread is covered, after ROUNDS rounds, or when a round covers no new thread."""
+    thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the
+    plan: a search still covering threads goes on)."""
 
     QUERY = """\
 You plan a search for the sources of a tutorial or guide on the topic given, for the reader described. First
@@ -1426,19 +1427,23 @@ sentence or two). A passage answers a thread only if the document could be writt
 question asks for (the facts, figures, steps or evidence), and for a broad thread its substance, not one
 general sentence about it. A source that only mentions the subject, or touches the thread in passing, doesn't
 answer it: then say no source answers it. When none does, write one or two short search queries, narrower
-than a first search, that would find a source that does, and the exact titles of well-known papers or
-articles that answer it, if you are sure of them: search ranks by matching words, so a thread's canonical
-work is often found only by its title."""
+than a first search, that would find a source that does, and the exact titles of well-known works that
+answer it, if you are sure of them: papers and articles, and for recent events and practice the primary
+source itself (the organization's own report, results page, standard or advisory, its title as published).
+Search ranks by matching words, so a thread's canonical work is often found only by its title."""
 
     QUERIES = 5
     PER_QUERY = 8
     KNOWN = 10
+    TITLE_RESULTS = 3  # results offered for a named title no index has, searched as a query
     CANDIDATES = 40  # known titles first; 2026-10-18: about 80 full abstracts cost $0.15 a pick on Sonnet
     ABSTRACT = 600  # characters of each abstract the picker reads
-    ROUNDS = 2  # follow-up rounds at most (the design: gap-driven search typically stops after 2)
+    # follow-up rounds at most, a ceiling: the search stops sooner when a round covers no new thread. It
+    # was 2, and ai-security's 12 threads stopped at 6 covered while still rising; the rest added by hand
+    ROUNDS = 4
     PER_GAP = 2  # follow-up queries searched for each uncovered thread
-    FOLLOW_UPS = 8  # follow-up queries in a round at most
-    MORE = 4  # sources added in a round at most: one for each uncovered thread
+    FOLLOW_UPS = 16  # follow-up queries in a round at most: PER_GAP for each of up to MORE threads
+    MORE = 8  # sources added in a round at most: one for each uncovered thread (4 left ai-security's 6 gaps)
     # characters of each source the check reads, after its navigation: 4,000 showed web pages' share buttons
     # and PDFs' abstracts, so threads their sources answer counted as open and the search stalled
     # (principia-to-lean, moe-systems, 2026-11-22)
@@ -1496,6 +1501,12 @@ work is often found only by its title."""
             known = await asyncio.to_thread(self._search.titled, title)
             if known is not None:
                 self.add(new, known)
+                continue
+            # No index has it: a report, a results page or a standard, not a paper (ai-security, 2026-12-11:
+            # the OWASP Top 10 2025 and DARPA's AIxCC results were named, dropped, and added by hand); the
+            # title is searched, and its first few results offered
+            for candidate in await asyncio.to_thread(self._search.search, title, self.TITLE_RESULTS):
+                self.add(new, candidate)
         for query in list(dict.fromkeys(follow.queries))[: self.FOLLOW_UPS]:
             for candidate in await asyncio.to_thread(self._search.search, query, self.PER_QUERY):
                 self.add(new, candidate)

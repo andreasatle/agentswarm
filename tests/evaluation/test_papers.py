@@ -1048,6 +1048,27 @@ class TestKnownTitles:
         assert [c.id for c in picks[1].candidates] == ["2410.21819"]  # found by its title, not the query
         assert folder.progress == (1, 2)
 
+    async def test_a_named_title_no_index_has_is_searched_for(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        texts = {**TestFollowUp.TEXTS, "web:aicyberchallenge": "Team Atlanta won the final, finding 54 bugs."}
+        quote = "costs 9.50 euros and lasts"
+        coverage = [
+            Coverage(
+                threads=[
+                    ThreadAnswer(thread=1, file="author-2024-fares.pdf", quote=quote),
+                    ThreadAnswer(thread=2, known=["AIxCC Final Competition Results"]),
+                ]
+            ),
+            Coverage(threads=[ThreadAnswer(thread=1, file="author-2024-fares.pdf", quote=quote)]),
+        ]
+        worker, picks = TestFollowUp().worker(coverage, asked)
+        results = paper("web:aicyberchallenge", "AIxCC Results")
+        search = TextSearch(
+            {"vaporetto": [paper("fares", "Fares")], "AIxCC Final Competition Results": [results]}, texts
+        )
+        await PaperFinder(worker, search, reader=FakeReader()).find("AI security", "ML", 5, tmp_path)
+        assert [c.id for c in picks[1].candidates] == ["web:aicyberchallenge"]
+
 
 class TestWiderTitles:
     """A well-known paper the run's service lacks is looked up further (rsi-requirements, 2026-12-08: Good
