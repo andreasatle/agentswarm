@@ -976,6 +976,21 @@ class TestFollowUp:
         assert folder.answered == ()
         assert "**Threads no source covers:** what it costs; what to see" in folder.render()
 
+    async def test_a_quote_that_is_only_a_link_covers_nothing(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        texts = {
+            **self.TEXTS,
+            "fares": "See [The Decreasing Value of Chain of Thought](https://arxiv.org/abs/2506.07142)",
+        }
+        link = "[The Decreasing Value of Chain of Thought](https://arxiv.org/abs/2506.07142)"
+        coverage = [Coverage(threads=[ThreadAnswer(thread=1, file="author-2024-fares.pdf", quote=link)])]
+        worker, _ = self.worker(coverage, asked)
+        search = TextSearch({"vaporetto": [paper("fares")]}, texts)
+        folder = await PaperFinder(worker, search, reader=FakeReader()).find(
+            "Venice", "a visitor", 5, tmp_path
+        )
+        assert folder.answered == ()
+
 
 class TestKnownTitles:
     """The web has no catalogue of titles, so the planner's well-known papers are looked up in the scholarly

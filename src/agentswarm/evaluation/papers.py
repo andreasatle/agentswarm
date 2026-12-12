@@ -1451,6 +1451,9 @@ Search ranks by matching words, so a thread's canonical work is often found only
     # a line that is only links or images: a page's navigation, kept by the extract ("* [Twitter](...)")
     NAVIGATION: ClassVar[re.Pattern[str]] = re.compile(r"^[\s*#>|-]*(?:!?\[[^\]]*\]\([^)]*\)[\s|*,-]*)+$")
     MIN_QUOTE = 20  # characters; a shorter passage matches too easily to show a thread is answered
+    # a link in Markdown or a bare address: a quote that is one answers nothing, it points to a page that may
+    # (prompt-engineering, 2026-12-12: the reasoning-models question "covered" by a blog's link to a report)
+    LINK: ClassVar[re.Pattern[str]] = re.compile(r"!?\[[^\]]*\]\([^)]*\)?|https?://\S+")
 
     def __init__(
         self,
@@ -1613,7 +1616,7 @@ Search ranks by matching words, so a thread's canonical work is often found only
             quote = " ".join(answer.quote.split())
             if (
                 answer.file in texts
-                and len(quote) >= self.MIN_QUOTE
+                and len(self.LINK.sub("", quote).strip(" .,;:-[]()")) >= self.MIN_QUOTE
                 and quote in " ".join(texts[answer.file].split())
             ):
                 covered.append(CoveredThread(thread=question, file=answer.file, quote=quote))
