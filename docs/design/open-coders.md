@@ -41,3 +41,7 @@ qwen3-coder-30b on this machine (M4 Pro, 24 GB, Ollama at 32k context, partly on
 ## What this says so far
 
 At equal money, qwen3.5-27b (dense) is the best open coder that fits 24 GB (16 of 35 valid), and the 3B-active MoE models that fit are much weaker. But time changes the picture: qwen3-coder-30b, run locally for free over two nights, reached 28 of 35. The best measured, qwen3-coder-next, needs roughly a 64 GB machine. Open: step 3 (JSONPath) for the best three or four, and local runs of the models that fit, to measure speed on this machine.
+
+## Thinking on or off: cake on cake? (the user, 2026-12-12)
+
+A reasoning model checks its own work in its hidden thoughts, and the swarm checks it again with independent critics and tests; where both catch the same errors, the second check is paid twice ("kaka på kaka"). They overlap only in part (a model's self-check repeats its blind spots; an outside check often doesn't, and thinking may cut the swarm's repair rounds), so it is measured, at equal cost, in the next runs of this benchmark: the same model with thinking on under the swarm's checks; thinking off under the same checks, the money saved spent on more rounds or samples; and thinking on with no swarm checks. Thinking stays where the first beats the second. Not a separate paid comparison: it rides on the step-3 runs already planned (rule 6).
