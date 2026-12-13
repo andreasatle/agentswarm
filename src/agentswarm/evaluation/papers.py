@@ -983,7 +983,9 @@ class WebPage(Fetching):
     def pdf_described(cls, url: str, data: bytes) -> PageMetadata:
         """A PDF's title (its Title property unless that is a file name, else its first lines) and year (an
         arXiv number, else the file's creation date: Wadler 2015, Gonthier 2005, Lean 4 2021 in
-        principia-to-lean). No authors: the Author property is often a login ("gonthier")."""
+        principia-to-lean). Its authors only from a byline on the first page ("By Will Rinehart"): the Author
+        property is often a login ("gonthier"), and without a byline a think tank's testimony was cited as
+        "aei.org" (ai-roi, 2026-12-13)."""
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "named.pdf"
             path.write_bytes(data)
@@ -1000,7 +1002,18 @@ class WebPage(Fetching):
         arxiv = cls.ARXIV.search(url)
         created = cls.YEAR.search(fields.get("CreationDate", ""))
         year = 2000 + int(arxiv.group(1)) if arxiv else int(created.group(0)) if created else 0
-        return PageMetadata(title=title, year=year)
+        return PageMetadata(title=title, authors=cls.bylined(first), year=year)
+
+    @classmethod
+    def bylined(cls, text: str) -> tuple[str, ...]:
+        """The author a line "By Will Rinehart" names, footnote marks dropped; none without such a line."""
+        byline = cls.BYLINE.search(text)
+        return (byline.group(1),) if byline else ()
+
+    NAME: ClassVar[str] = r"[A-Z][a-zA-Z\u00c0-\u024f'.-]+"  # one word of a name, no footnote marks
+    BYLINE: ClassVar[re.Pattern[str]] = re.compile(
+        rf"^[ \t]*By ({NAME}(?: {NAME}){{1,3}})[ \t\d*\u00b9\u00b2\u00b3\u2020\u2021]*$", re.M
+    )
 
     @classmethod
     def first_title(cls, text: str) -> str:

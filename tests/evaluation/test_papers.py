@@ -607,6 +607,11 @@ class TestWebPage:
             == "Deliberate Problem Solving"
         )
 
+    def test_a_pdf_names_its_author_only_in_a_byline(self) -> None:
+        testimony = "The Evidence on Generative AI\nSenior Fellow\nBy Will Rinehart\u00b9\nIntroduction"
+        assert WebPage.bylined(testimony) == ("Will Rinehart",)
+        assert WebPage.bylined("Stand By Me\nBy the river we sat") == ()  # no name after it
+
     def test_a_page_names_its_authors_year_and_title_in_its_citation_metadata(self) -> None:
         page = (
             b"<html><head><title>Principia Mathematica (Stanford Encyclopedia of Philosophy)</title>"
