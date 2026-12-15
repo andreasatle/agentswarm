@@ -3913,7 +3913,7 @@ Then, when the plan listed threads, the search goes on until they are covered (2
 
 ### Briefer
 
-`agentswarm.teams.specifier.Briefer`: A document's specifier: drafts its brief and outline from the user's goal and the sources, commits the brief, pauses for the user to read and edit it (if `approve`), then starts one writing task per section of the outline. Sections of a known size, each from named sources, rather than one task for the whole document: one writer reading ten papers ran out of steps twice (2026-10-17). Version `b7b4e380f21b`.
+`agentswarm.teams.specifier.Briefer`: A document's specifier: drafts its brief and outline from the user's goal and the sources, commits the brief, pauses for the user to read and edit it (if `approve`), then starts one writing task per section of the outline. Sections of a known size, each from named sources, rather than one task for the whole document: one writer reading ten papers ran out of steps twice (2026-10-17). Version `b5eafe4f5429`.
 
 ```text
 You plan a document from the user's goal and the sources listed in the data, before anything is written.
@@ -3983,7 +3983,10 @@ class SourceSummary(Frozen):
 class BriefDraft(Frozen):
     """The brief: who the document is for and what it must do, its outline, and its sources' references."""
 
-    title: str
+    # no abbreviations in titles (the user, 2026-12-15: "There are so many TLAs in the field")
+    title: str = Field(
+        description="the document's title, every abbreviation spelled out: 'Reinforcement Learning', not 'RL'"
+    )
     audience: str = Field(description="who reads it, what they know already, and what they will use it for")
     purpose: str = Field(description="what the reader must be able to do or understand afterwards")
     style: str = Field(description="tone, level of detail, terms to explain or avoid")
@@ -4104,6 +4107,7 @@ class SourceReference(Frozen):
   "description": "The brief: who the document is for and what it must do, its outline, and its sources' references.",
   "properties": {
     "title": {
+      "description": "the document's title, every abbreviation spelled out: 'Reinforcement Learning', not 'RL'",
       "title": "Title",
       "type": "string"
     },
