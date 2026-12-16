@@ -263,9 +263,13 @@ class SourceReference(Frozen):
 class BriefDraft(Frozen):
     """The brief: who the document is for and what it must do, its outline, and its sources' references."""
 
-    # no abbreviations in titles (the user, 2026-12-15: "There are so many TLAs in the field")
+    # no abbreviations in titles (the user, 2026-12-15: "There are so many TLAs in the field"), except AI
+    # (the user, 2026-12-16: "it is very common, and doesn't have to be explained")
     title: str = Field(
-        description="the document's title, every abbreviation spelled out: 'Reinforcement Learning', not 'RL'"
+        description=(
+            "the document's title, every abbreviation spelled out ('Reinforcement Learning', not 'RL'),"
+            " except 'AI', which every reader knows"
+        )
     )
     audience: str = Field(description="who reads it, what they know already, and what they will use it for")
     purpose: str = Field(description="what the reader must be able to do or understand afterwards")
