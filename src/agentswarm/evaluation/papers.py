@@ -657,7 +657,23 @@ class TavilySearch(Fetching):
     def web(paper: Candidate) -> bool:
         return paper.id.startswith("web:")
 
+    # a page's language and tracking parameters: Google's canonical-URL guide came in Chinese ("?hl=zh-TW",
+    # seo-small-sites, 2026-12-16) and Anthropic's study with "?source=post_page-..." (agentic-misalignment)
+    DROPPED: ClassVar[re.Pattern[str]] = re.compile(r"^(?:hl|lang|source|ref|fbclid|gclid|utm_\w+)$", re.I)
+
+    @classmethod
+    def cleaned(cls, url: str) -> str:
+        """The address without its language and tracking parameters, so the page comes in its own language."""
+        parts = urllib.parse.urlsplit(url)
+        kept = [
+            (k, v)
+            for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+            if not cls.DROPPED.match(k)
+        ]
+        return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(kept)))
+
     def candidate(self, result: TavilyResult) -> Candidate:
+        result = result.model_copy(update={"url": self.cleaned(result.url)})
         site = (urllib.parse.urlparse(result.url).hostname or result.url).removeprefix("www.")
         dated = re.match(r"\d{4}", result.published_date or "")
         arxiv = re.search(r"arxiv\.org/(?:abs|pdf|html)/((\d{2})\d{2}\.\d{4,5})", result.url)

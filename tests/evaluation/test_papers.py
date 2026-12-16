@@ -654,6 +654,16 @@ class Answering(TavilySearch):
 
 
 class TestTavilySearch:
+    def test_a_page_address_loses_its_language_and_tracking_parameters(self) -> None:
+        google = "https://developers.google.com/search/docs/consolidate-duplicate-urls?hl=zh-TW"
+        assert (
+            TavilySearch.cleaned(google)
+            == "https://developers.google.com/search/docs/consolidate-duplicate-urls"
+        )
+        study = "https://www.anthropic.com/research/agentic-misalignment?source=post_page-----cfe3429618d7"
+        assert TavilySearch.cleaned(study) == "https://www.anthropic.com/research/agentic-misalignment"
+        assert TavilySearch.cleaned("https://x.se/a?id=7&utm_source=n") == "https://x.se/a?id=7"
+
     RESULTS = json.dumps(
         {
             "results": [
