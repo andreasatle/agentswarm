@@ -74,6 +74,11 @@ class TestGate:
         assert finding.team == "gate:raw->experimental"
         assert g.h.decider.calls == []
 
+    def test_work_a_person_accepted_promotes_though_a_check_fails(self, tmp_path: Path) -> None:
+        g = Gated(Harness(tmp_path, [Checks.no_file_named("bad.txt")], [Judged.passing()]), {"bad.txt": "x"})
+        outcome = g.h.gate.evaluate(g.h.contexts.build(g.artifact.id), g.worktree, approved=True)
+        assert outcome.verdict is Verdict.PROMOTE and g.h.decider.calls == []
+
     def test_checks_stop_at_the_first_failure(self, tmp_path: Path) -> None:
         h = Harness(tmp_path)
         gate = Gate(

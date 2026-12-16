@@ -106,14 +106,16 @@ class Gate:
         return next((f.detail for f in findings if f.kind is FindingKind.UNRUNNABLE), None)
 
     def evaluate(self, ctx: ArtifactContext, worktree: Worktree, approved: bool = False) -> GateOutcome:
-        """`approved`: a person accepted this state, which replaces judgement and the human requirement."""
+        """`approved`: a person accepted this state as it is, which replaces the checks, judgement and the
+        human requirement. The checks ran first until 2026-12-16, so "accept as they are" sent a guide 16
+        words over its length limit back to its writers, who failed the same check again (seo-small-sites)."""
+        if approved:
+            return GateOutcome(verdict=Verdict.PROMOTE, decision=None)
         findings = self.run_checks(worktree.path, ctx)
         if (why := self.unrunnable(findings)) is not None:
             return GateOutcome(verdict=Verdict.ESCALATE, decision=None, reason=f"{self.name}: {why}")
         if findings:
             return GateOutcome(verdict=Verdict.REJECT, decision=None, findings=findings)
-        if approved:
-            return GateOutcome(verdict=Verdict.PROMOTE, decision=None)
         if self._judgement is None:
             return self._unless_human(GateOutcome(verdict=Verdict.PROMOTE, decision=None))
         try:
