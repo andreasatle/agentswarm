@@ -81,7 +81,9 @@ class JoinPromoter:
         tip = self._repository.tip(target)
         ctx = self._contexts.build(umbrella.id)
         gate = self._gates.get(umbrella.level)
-        if gate is not None:
+        # a person accepted the whole as it is: its checks don't hold it back (seo-small-sites, 2026-12-16:
+        # "accept" on a guide 16 words over its limit escalated the same failure again, twice)
+        if gate is not None and not views.accepted(umbrella.id):
             worktree = self._repository.checkout_detached(tip, f"_join-{umbrella.id}")
             try:
                 failures = gate.run_checks(worktree.path, ctx)

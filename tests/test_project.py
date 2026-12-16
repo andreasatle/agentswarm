@@ -4,27 +4,35 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
 from pydantic import BaseModel
 
 from agentswarm.board.artifacts import ArtifactFactory
 from agentswarm.board.blackboard import Blackboard
 from agentswarm.board.eventlog import SqliteEventLog
+from agentswarm.control.escalations import Escalations
 from agentswarm.core.clock import FakeClock
 from agentswarm.core.config import ProjectConfig
 from agentswarm.core.domain import (
+    ArtifactContext,
     ArtifactCreated,
     ArtifactId,
     Claimed,
     CommitPushed,
     Escalated,
+    Finding,
     FindingAdded,
     FindingKind,
     ProjectId,
     Promoted,
     Rejected,
     Released,
+    Resolution,
+    Severity,
     SignedOff,
+    TeamName,
 )
+from agentswarm.gating.gate import Gate
 from agentswarm.jev.api import NoulAnswer
 from agentswarm.judging.deciders import FakeDecider
 from agentswarm.judging.decisions import InMemoryDecisions
@@ -261,6 +269,35 @@ class TestProjectWithDecomposition:
         escalations = [e for e in views.history(goal.id) if isinstance(e, Escalated)]
         assert len(escalations) == 1
         assert "The parts don't add up" in escalations[0].reason
+        project.close()
+
+    async def test_an_accepted_whole_joins_though_its_checks_fail(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        project = Decomposing.open(tmp_path, join=0.95)
+        goal = project.create_artifact("Write a greeting library with hello and goodbye")
+        real = Gate.run_checks
+
+        def failing_for_the_whole(gate: Gate, path: Path, ctx: ArtifactContext) -> tuple[Finding, ...]:
+            if ctx.artifact.id == goal.id:  # the joined guide over its length, say
+                too_long = Finding(
+                    artifact=goal.id,
+                    level=ctx.artifact.level,
+                    team=TeamName("gate"),
+                    kind=FindingKind.TEST_FAILURE,
+                    severity=Severity.BLOCKER,
+                    detail="too long",
+                )
+                return (too_long,)
+            return real(gate, path, ctx)
+
+        monkeypatch.setattr(Gate, "run_checks", failing_for_the_whole)
+        await project.run_until_idle()
+        assert project.views().open_escalation(goal.id) is not None
+        Escalations(project.board, None).resolve(goal.id, Resolution.ACCEPT, "take it as it is")
+        await project.run_until_idle()
+        # joined at experimental as accepted; the next level's join is asked again
+        assert project.views().artifact(goal.id).level == Samples.EXPERIMENTAL
         project.close()
 
 
