@@ -90,11 +90,14 @@ class Promoter:
         # Judge exactly the announced commit, detached so the artifact's branch is never moved.
         worktree = self._repository.checkout_detached(commit, f"_gate-{artifact.id}")
         try:
-            outcome = self._gate.evaluate(ctx, worktree, approved=self._board.current().accepted(artifact.id))
+            approved = self._board.current().accepted(artifact.id)
+            outcome = self._gate.evaluate(ctx, worktree, approved=approved)
         finally:
             worktree.remove()
         if outcome.verdict is Verdict.PROMOTE:
-            self._queue.enqueue(MergeRequest(context=ctx, commit=commit, decision=outcome.decision))
+            self._queue.enqueue(
+                MergeRequest(context=ctx, commit=commit, decision=outcome.decision, approved=approved)
+            )
             return True
         self._board.append([self._event(artifact, outcome)])
         return False

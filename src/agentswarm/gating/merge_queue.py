@@ -23,6 +23,9 @@ class MergeRequest(BaseModel):
     context: ArtifactContext
     commit: str  # the commit the gate judged, not whatever the branch points to now
     decision: DecisionId | None  # the gate's decision, if it has a judge
+    # a person accepted this state as it is: the merged result isn't checked again (seo-small-sites,
+    # 2026-12-16: the gate passed an accepted guide 16 words over its limit, and the merge rejected it)
+    approved: bool = False
 
 
 class MergeQueue:
@@ -73,7 +76,7 @@ class MergeQueue:
                 findings=(self._gate.conflict_finding(ctx),),
                 gate_decision=request.decision,
             )
-        findings = self._gate.run_checks(worktree.path, ctx)
+        findings = () if request.approved else self._gate.run_checks(worktree.path, ctx)
         if (why := self._gate.unrunnable(findings)) is not None:
             worktree.reset_hard(before)
             return Escalated(artifact=artifact.id, reason=f"{self._gate.name} on the merged result: {why}")

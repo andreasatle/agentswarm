@@ -1,13 +1,16 @@
 from datetime import timedelta
 from pathlib import Path
 
+from agentswarm.control.escalations import Escalations
 from agentswarm.core.domain import (
     DecisionId,
+    Escalated,
     FindingKind,
     Promoted,
     PromotionSettled,
     PromotionStarted,
     Rejected,
+    Resolution,
 )
 from agentswarm.gating.merge_queue import MergeQueue, MergeRequest
 from agentswarm.gating.publication import LevelPublisher
@@ -195,6 +198,16 @@ class TestPromoter:
         last = h.board.current().history(artifact.id)[-2]  # followed by the gate's Released
         assert isinstance(last, Rejected)
         assert last.gate_decision is None
+
+    def test_work_a_person_accepted_is_promoted_though_its_checks_fail(self, tmp_path: Path) -> None:
+        h = Harness(tmp_path, checks=[Checks.no_file_named("bad.txt")])
+        artifact = h.create()
+        h.push(artifact, {"bad.txt": "x"})
+        h.board.append([Escalated(artifact=artifact.id, reason="checks still fail")])
+        Escalations(h.board, None).resolve(artifact.id, Resolution.ACCEPT, "take it as it is")
+        h.promoter.step()
+        assert any(isinstance(e, Promoted) for e in h.board.current().history(artifact.id))
+        assert h.repository.files_at("experimental") == ["bad.txt"]
 
     def test_after_promotion_the_artifact_still_shows_its_own_change(self, tmp_path: Path) -> None:
         h = Harness(tmp_path)
