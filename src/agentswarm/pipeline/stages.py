@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 from agentswarm.control.escalations import Escalations
 from agentswarm.control.limits import SharedSpend
+from agentswarm.control.stand_in import Pause, StandIn, StandInReply
 from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import ProjectConfig, SpendLimits, TutorialTarget
 from agentswarm.core.domain import ArtifactId, Level, Resolution, Usage
@@ -474,6 +475,36 @@ class RedTeamStage:
         return asyncio.run(DocumentRedTeam(worker).attack(request))
 
 
+class StandInLeft(ValueError):
+    """The stand-in didn't answer a pause it was handed: it waits for the user, and the page says why."""
+
+
+class StandIns(Protocol):
+    """A stand-in for the user at a run's pauses (control/stand_in.py)."""
+
+    @property
+    def model(self) -> str: ...
+
+    def answer(self, run: DocumentRun, pause: Pause) -> StandInReply: ...
+
+
+class StandInStage:
+    """The stand-in on a strong model of another family than the writers' and the red team's, its spend the
+    run's; it reads the run's folder, nothing outside it."""
+
+    MODEL = "planner"
+
+    @property
+    def model(self) -> str:
+        return DocumentImport.models()[self.MODEL].model
+
+    def answer(self, run: DocumentRun, pause: Pause) -> StandInReply:
+        goal = f"A document on: {run.request.topic}\nFor: {run.request.reader}"
+        goal += f"\nThe brief, in the owner's words: {run.request.goal}" if run.request.goal else ""
+        worker = MeteredModel(Names.project(run), self.MODEL).worker()
+        return asyncio.run(StandIn(worker).answer(goal, pause, run.folder))
+
+
 class Stages:
     """Every stage a run needs, injected into the graph."""
 
@@ -484,15 +515,17 @@ class Stages:
         checking: Checking,
         publishing: Publishing,
         spending: Spending,
+        stand_in: StandIns | None = None,
     ) -> None:
         self.sources = sources
         self.writing = writing
         self.checking = checking
         self.publishing = publishing
         self.spending = spending
+        self.stand_in = stand_in
 
     @classmethod
     def real(cls) -> "Stages":
         spending = LedgerSpending()
         project = ProjectStage(spending)
-        return cls(SourceStage(), project, project, PageStage(), spending)
+        return cls(SourceStage(), project, project, PageStage(), spending, StandInStage())

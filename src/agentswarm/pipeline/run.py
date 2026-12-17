@@ -6,7 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentswarm.evaluation.papers import PaperSource
 from agentswarm.evaluation.redteam import Finding
@@ -31,6 +31,9 @@ class RunRequest(Frozen):
     commit: str = "HEAD"  # the repository's commit; the sources record the commit it named
     goal: str | None = None  # the whole brief in the user's words; None: the policy's template
     policy: Path | None = None  # a policy file instead of the default, kept for the run's later stages
+    # the pauses it may hand over are answered by the stand-in, not waited on (docs/design/outer-loop.md; the
+    # user, 2026-12-17: "fully automatic from the start"); the ones about money stay the user's
+    stand_in: bool = False
 
     @staticmethod
     def slug(topic: str) -> str:
@@ -68,6 +71,18 @@ class Question(Frozen):
     choices: tuple[Choice, ...]
     items: tuple[str, ...] = ()  # what the user may untick, numbered from 1 (questions, or findings to fix)
     instructions: bool = False  # it takes the user's own instructions for the writers (the publishing)
+    # for a stand-in in the user's seat (control/stand_in.py): what a good answer meets, the files worth
+    # reading first (relative to the run's folder), and whether it may answer at all, never where money is
+    # spent (the user, 2026-12-17: some decisions are always a person's)
+    criteria: tuple[str, ...] = ()
+    evidence: tuple[str, ...] = ()
+    delegable: bool = False
+
+    @model_validator(mode="after")
+    def money_is_a_persons(self) -> "Question":
+        if self.delegable and Choice.BUDGET in self.choices:
+            raise ValueError("a question about the budget is a person's to answer")
+        return self
 
 
 class AuditResult(Frozen):
@@ -105,6 +120,10 @@ class Answer(Frozen):
     # with Choice.YES at the publishing: the document's title as the user set it (the user, 2026-11-26: the
     # writers' title ran twice as long as wanted, and nothing before publishing could change it)
     title: str | None = None
+    # who answered: None for the user, else the stand-in's model, with what it checked and why
+    by: str | None = None
+    checks: tuple[str, ...] = ()
+    reasons: str | None = None
 
 
 class Revision(Frozen):

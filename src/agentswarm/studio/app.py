@@ -163,6 +163,7 @@ class Studio:
         goal: Annotated[str, Form()] = "",
         repository: Annotated[str, Form()] = "",
         commit: Annotated[str, Form()] = "",
+        stand_in: Annotated[str, Form()] = "",
         files: Annotated[list[UploadFile] | None, File()] = None,
     ) -> Response:
         values = {
@@ -176,6 +177,7 @@ class Studio:
             "goal": goal,
             "repository": repository,
             "commit": commit,
+            "stand_in": stand_in,
         }
         uploads = [f for f in files or [] if f.filename]
         repo = Path(repository.strip()).expanduser() if repository.strip() else None
@@ -209,6 +211,7 @@ class Studio:
                 goal=goal.strip() or None,
                 repository=repo,
                 commit=ref,
+                stand_in=stand_in == "on",
             )
         except (ValidationError, ValueError) as error:
             return self.form(request, values, self.problem(error))

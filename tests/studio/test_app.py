@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from agentswarm.control.stand_in import StandInReply
 from agentswarm.evaluation.papers import Candidate, Found, ReadingFolder
 from agentswarm.evaluation.redteam import Finding, FlawKind
 from agentswarm.monitor.boards import Watched
@@ -17,7 +18,7 @@ from agentswarm.pipeline.stages import Stages
 from agentswarm.studio.app import Studio
 from agentswarm.studio.worker import ThreadWorker
 from tests.monitor.test_monitor import CONFIG, Demo
-from tests.pipeline.test_graph import FakePage, FakeProject, FakeSources, FlakySources, Ledger
+from tests.pipeline.test_graph import FakePage, FakeProject, FakeSources, FakeStandIn, FlakySources, Ledger
 from tests.support.tutorial import TutorialRepository
 
 
@@ -55,12 +56,18 @@ class HostileSources(FakeSources):
 
 
 class Fixture:
-    def __init__(self, tmp_path: Path, sources: FakeSources | None = None, **projects: Watched) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        sources: FakeSources | None = None,
+        stand_in: FakeStandIn | None = None,
+        **projects: Watched,
+    ) -> None:
         self.ledger = Ledger()
         self.project = FakeProject(self.ledger, shares=[19, 19, 19])  # the third: after the changes
         self.page = FakePage()
         stages = Stages(
-            sources or FakeSources(self.ledger), self.project, self.project, self.page, self.ledger
+            sources or FakeSources(self.ledger), self.project, self.project, self.page, self.ledger, stand_in
         )
         self.pipeline = DocumentPipeline(
             stages, Policy.load(), sqlite3.connect(":memory:", check_same_thread=False)
@@ -86,6 +93,18 @@ class Fixture:
 
 
 class TestStudio:
+    def test_a_run_with_the_stand_in_finishes_alone_and_shows_why(self, tmp_path: Path) -> None:
+        yes = StandInReply(checks=("read the document",), choice="yes", reasons="Nothing left to fix.")
+        stand_in = FakeStandIn(
+            {"Approve the questions": yes, "Approve the sources": yes, "Approve publishing": yes}
+        )
+        f = Fixture(tmp_path, stand_in=stand_in)
+        assert 'name="stand_in" value="on" checked' in f.client.get("/new").text  # on by default
+        f.start(questions=False, stand_in="on")
+        assert f.pipeline.run("sleep-and-memory").stage is Stage.PUBLISHED
+        page = f.client.get("/runs/sleep-and-memory").text
+        assert "the stand-in published" in page and "Nothing left to fix." in page
+
     def test_a_run_from_the_form_to_the_page(self, tmp_path: Path) -> None:
         f = Fixture(tmp_path)
         assert "Expected cost" in f.client.get("/new").text

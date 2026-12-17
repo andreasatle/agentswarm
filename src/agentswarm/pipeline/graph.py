@@ -27,6 +27,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from agentswarm.control.stand_in import Pause, PauseChoice
 from agentswarm.evaluation.documents import DocumentImport
 from agentswarm.evaluation.papers import ReadingFolder
 from agentswarm.evaluation.redteam import Finding, FlawKind, ReferenceCheck
@@ -44,7 +45,7 @@ from agentswarm.pipeline.run import (
     Stage,
     Working,
 )
-from agentswarm.pipeline.stages import Stages
+from agentswarm.pipeline.stages import Stages, StandInLeft
 from agentswarm.teams.revisions import UserRevisions
 
 type Update = dict[str, Any]
@@ -316,6 +317,13 @@ class DocumentPipeline:
                 "start again in other words.",
                 choices=(Choice.YES, Choice.STOP),
                 items=run.questions,
+                criteria=(
+                    "Each question is about the topic as asked, at the reader's level.",
+                    "Together they cover what the topic asks for; nothing it names is missing.",
+                    "No two questions ask the same thing; untick one of a pair that does.",
+                    "Add a question only for something the topic names and no question covers.",
+                ),
+                delegable=True,
             )
         )
         update = self.answered(run, answer)
@@ -343,6 +351,14 @@ class DocumentPipeline:
                 f"Spent so far ${spent:.2f} of ${run.request.budget:.2f}; the rest is expected to cost "
                 f"about ${rest:.2f}.",
                 choices=(Choice.YES, Choice.STOP),
+                criteria=(
+                    "Approve when the sources are on the topic and trustworthy enough for the reader, even "
+                    "where some questions have no quoted passage: the writers say what no source covers.",
+                    "Stop only when the sources are mostly off the topic or unusable (another language, "
+                    "pages without content), so writing from them would waste the budget.",
+                ),
+                evidence=(run.sources.relative_to(run.folder).as_posix(),),
+                delegable=True,
             )
         )
         return self.answered(run, answer)
@@ -354,6 +370,14 @@ class DocumentPipeline:
                 details="\n".join(run.failed)
                 + "\nretry: try them again; accept: take them as they are; drop: leave them out.",
                 choices=(Choice.RETRY, Choice.ACCEPT, Choice.DROP, Choice.STOP),
+                criteria=(
+                    "Accept when what failed is small next to the whole (a length a few percent over its "
+                    "limit, a minor format rule) and the content is there: the writers have tried already.",
+                    "Retry when the failure is one another attempt can plausibly fix and is not small.",
+                    "Drop only what the document can do without.",
+                ),
+                evidence=self.written(run),
+                delegable=True,
             )
         )
         if answer.choice in (Choice.RETRY, Choice.ACCEPT, Choice.DROP):
@@ -396,6 +420,17 @@ class DocumentPipeline:
                 choices=(Choice.YES, Choice.REVISE, Choice.STOP),
                 items=self.items(fixable),
                 instructions=True,
+                criteria=(
+                    "Check every finding against the document and its sources before keeping it: untick one "
+                    "the document or a source shows to be wrong, and recompute any number it is about.",
+                    "Untick a finding no source could fix: the writers may only write what the sources say, "
+                    "and saying so is right.",
+                    "Choose revise when a real flaw stays ticked or you add an instruction for one; yes when "
+                    "none is left. Remarks not for the writers, and references to check, are no reason to "
+                    "revise: the writers can't fix them.",
+                ),
+                evidence=self.written(run),
+                delegable=True,
             )
         )
         update = self.answered(run, answer)
@@ -442,11 +477,19 @@ class DocumentPipeline:
             update["request"] = run.request.model_copy(update={"budget": answer.budget})
         return update
 
+    @staticmethod
+    def written(run: DocumentRun) -> tuple[str, ...]:
+        """The document and its sources, relative to the run's folder: the evidence of the later pauses."""
+        files = [run.document] if run.document is not None and run.document.is_file() else []
+        files += [run.sources] if run.sources.is_dir() else []
+        return tuple(f.relative_to(run.folder).as_posix() for f in files if f.is_relative_to(run.folder))
+
     def ask(self, question: Question) -> Answer:
         return Answer.model_validate(interrupt(question.model_dump(mode="json")))
 
     def answered(self, run: DocumentRun, answer: Answer) -> Update:
-        update: Update = {"answer": answer, "notes": (*run.notes, f"you answered {answer.choice}")}
+        who = "you" if answer.by is None else "the stand-in"
+        update: Update = {"answer": answer, "notes": (*run.notes, f"{who} answered {answer.choice}")}
         if answer.choice is Choice.STOP:
             update["stage"] = Stage.STOPPED
         return update
@@ -529,7 +572,82 @@ class DocumentPipeline:
                 self._graph.invoke(DocumentRun(request=request, folder=folder), self.config(request.name))
         finally:
             self.keep(request.name)
+        self.settle(request.name)
         return self.run(request.name)
+
+    # The stand-in in the user's seat (control/stand_in.py, docs/design/outer-loop.md)
+
+    STAND_IN_ROUNDS: ClassVar[int] = 2  # rounds of changes it may ask for; then it must finish or stop
+    STAND_IN_ANSWERS: ClassVar[int] = 12  # answers in a row, against a loop
+    MEANINGS: ClassVar[dict[Choice, str]] = {
+        Choice.YES: "approve, and the run goes on",
+        Choice.STOP: "end the run here, without a finished document",
+        Choice.RETRY: "try the failed parts again (it costs another attempt)",
+        Choice.ACCEPT: "take the failed parts as they are and go on",
+        Choice.DROP: "leave the failed parts out and go on",
+        Choice.REVISE: "one more round: the writers make the ticked findings and the added instructions, "
+        "then "
+        "the document is audited and checked again and comes back to this question",
+    }
+
+    def settle(self, name: str) -> None:
+        """The stand-in answers the pauses it may, one after another, while the run was started with it; a
+        pause it may not answer, or one it can't, waits for the user, the reason shown on the run's page."""
+        stand_in = self._stages.stand_in
+        for _ in range(self.STAND_IN_ANSWERS):
+            question = self.waiting(name) if self.exists(name) else None
+            if stand_in is None or question is None or not question.delegable:
+                return
+            run = self.run(name)
+            if not run.request.stand_in:
+                return
+            try:
+                reply = stand_in.answer(run, self.pause(run, question))
+                answer = Answer(
+                    choice=Choice(reply.choice),
+                    drop=reply.untick,
+                    add=reply.add,
+                    by=stand_in.model,
+                    checks=reply.checks,
+                    reasons=reply.reasons,
+                )
+                self.check(name, answer)
+            except (ValueError, WorkerError) as error:
+                raise StandInLeft(f"the stand-in left “{question.title}” to you: {error}") from error
+            self.answer(name, answer)
+
+    def pause(self, run: DocumentRun, question: Question) -> Pause:
+        """The question as the stand-in is given it: rounds of changes stop being offered after a few."""
+        publishing = question.title == self.PUBLISHING_QUESTION
+        offered = [
+            c for c in question.choices if not (c is Choice.REVISE and run.revisions >= self.STAND_IN_ROUNDS)
+        ]
+        text = (
+            "instructions for the writers, one change a line: quote a passage in double quotes or name a "
+            "section's title to place it"
+            if question.instructions
+            else "questions of your own, one a line"
+            if question.items
+            else None
+        )
+        return Pause(
+            title=question.title,
+            details=self.current(run, question.details),
+            choices=tuple(
+                PauseChoice(
+                    name=c.value,
+                    meaning="the document is finished: the run ends here and its page is written"
+                    if publishing and c is Choice.YES
+                    else self.MEANINGS[c],
+                )
+                for c in offered
+            ),
+            items=question.items,
+            text=text,
+            criteria=question.criteria,
+            evidence=question.evidence,
+            delegable=question.delegable,
+        )
 
     def check(self, name: str, answer: Answer) -> None:
         """Raises ValueError, saying why, when the run can't take this answer now; needs no model, so the
@@ -607,6 +725,8 @@ class DocumentPipeline:
                     self._graph.invoke(Command(resume=answer.model_dump(mode="json")), self.config(name))
         finally:
             self.keep(name)
+        if answer.by is None:
+            self.settle(name)
         return self.run(name)
 
     # The sources at their pause: removed and put back in the studio, never by hand in the folder (the user,
@@ -729,6 +849,7 @@ class DocumentPipeline:
             config: Any = {"configurable": {"thread_id": name, "checkpoint_id": moment}}
             self._graph.invoke(None, config)  # the pause asks again, as a new checkpoint after it
         self.keep(name)
+        self.settle(name)
         return self.run(name)
 
     @staticmethod

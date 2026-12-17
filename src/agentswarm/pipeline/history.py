@@ -49,6 +49,11 @@ class Moment(BaseModel):
         return " · ".join(parts)
 
     @property
+    def who(self) -> str:
+        """Who answered here: the user, or the stand-in in their seat."""
+        return "you" if self.answer is None or self.answer.by is None else "the stand-in"
+
+    @property
     def answered(self) -> str | None:
         """What the user did at this moment, in plain words."""
         if self.answer is None:

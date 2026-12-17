@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from langgraph.graph import END, START, StateGraph
 
+from agentswarm.control.stand_in import Pause, StandInReply
 from agentswarm.evaluation.papers import Candidate, Found, ReadingFolder
 from agentswarm.evaluation.redteam import Finding, FlawKind, RedTeamReport
 from agentswarm.llm.workers import WorkerError
@@ -17,12 +18,13 @@ from agentswarm.pipeline.run import (
     AuditResult,
     Choice,
     DocumentRun,
+    Question,
     Revision,
     RunRequest,
     Stage,
     Working,
 )
-from agentswarm.pipeline.stages import Stages, Written
+from agentswarm.pipeline.stages import Stages, StandInLeft, Written
 
 
 class Ledger:
@@ -151,8 +153,27 @@ class FakePage:
         return run.folder / "page.html"
 
 
-def pipeline(project: FakeProject, ledger: Ledger, sources: FakeSources | None = None) -> DocumentPipeline:
-    stages = Stages(sources or FakeSources(ledger), project, project, FakePage(), ledger)
+class FakeStandIn:
+    """Answers each pause it is handed from a script, by the pause's title; records what it was given."""
+
+    model = "fake:stand-in"
+
+    def __init__(self, script: dict[str, StandInReply]) -> None:
+        self._script = script
+        self.pauses: list[Pause] = []
+
+    def answer(self, run: DocumentRun, pause: Pause) -> StandInReply:
+        self.pauses.append(pause)
+        return self._script[pause.title]
+
+
+def pipeline(
+    project: FakeProject,
+    ledger: Ledger,
+    sources: FakeSources | None = None,
+    stand_in: FakeStandIn | None = None,
+) -> DocumentPipeline:
+    stages = Stages(sources or FakeSources(ledger), project, project, FakePage(), ledger, stand_in)
     return DocumentPipeline(stages, Policy.load(), sqlite3.connect(":memory:", check_same_thread=False))
 
 
@@ -162,8 +183,77 @@ def begin(runs: DocumentPipeline, request: RunRequest, folder: Path) -> Document
     return runs.answer(request.name, Answer(choice=Choice.YES))
 
 
-def request(budget: float = 3.0) -> RunRequest:
-    return RunRequest(name="sleep", topic="sleep and memory", reader="a curious adult", budget=budget)
+def request(budget: float = 3.0, stand_in: bool = False) -> RunRequest:
+    return RunRequest(
+        name="sleep", topic="sleep and memory", reader="a curious adult", budget=budget, stand_in=stand_in
+    )
+
+
+def approve(reasons: str = "fine", untick: tuple[int, ...] = ()) -> StandInReply:
+    return StandInReply(checks=("read it",), choice="yes", untick=untick, reasons=reasons)
+
+
+class TestStandInRuns:
+    def test_a_run_started_with_the_stand_in_finishes_without_the_user(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        stand_in = FakeStandIn(
+            {
+                "Approve the questions": approve(untick=(2,)),
+                "Approve the sources": approve(),
+                "Approve publishing": approve("no finding is left"),
+            }
+        )
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, stand_in=stand_in)
+        run = runs.start(request(stand_in=True), tmp_path)
+        assert run.stage is Stage.PUBLISHED and runs.waiting("sleep") is None
+        assert len(run.questions) == 2  # its untick was taken
+        assert [p.title for p in stand_in.pauses] == [
+            "Approve the questions",
+            "Approve the sources",
+            "Approve publishing",
+        ]
+        assert all(p.criteria and p.delegable for p in stand_in.pauses)
+        assert "the stand-in answered yes" in run.notes
+        last = runs.history("sleep")[-2].answer
+        assert last is not None and last.by == "fake:stand-in" and last.reasons == "no finding is left"
+
+    def test_without_the_setting_the_run_waits_for_the_user(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        stand_in = FakeStandIn({})
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, stand_in=stand_in)
+        runs.start(request(), tmp_path)
+        assert runs.waiting("sleep") is not None and stand_in.pauses == []
+
+    def test_the_budget_stays_the_users(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        stand_in = FakeStandIn({"Approve the questions": approve(), "Approve the sources": approve()})
+        runs = pipeline(FakeProject(ledger, shares=[12, 17]), ledger, stand_in=stand_in)
+        runs.start(request(budget=0.6, stand_in=True), tmp_path)
+        question = runs.waiting("sleep")
+        assert question is not None and question.title == "The budget would run out"
+        assert not question.delegable and len(stand_in.pauses) == 2
+        with pytest.raises(ValueError, match="a person's"):
+            Question(title="t", details="d", choices=(Choice.BUDGET, Choice.STOP), delegable=True)
+
+    def test_an_answer_the_run_cant_take_leaves_the_pause_to_the_user(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        stand_in = FakeStandIn({"Approve the questions": approve(untick=(1, 2, 3))})  # leaves nothing
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, stand_in=stand_in)
+        with pytest.raises(StandInLeft, match="nothing to write"):
+            runs.start(request(stand_in=True), tmp_path)
+        question = runs.waiting("sleep")
+        assert question is not None and question.title == "Approve the questions"
+
+    def test_after_two_rounds_of_changes_it_is_no_longer_offered_another(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger)
+        begin(runs, request(), tmp_path)
+        run = runs.answer("sleep", Answer(choice=Choice.YES))
+        question = runs.waiting("sleep")
+        assert question is not None and question.title == "Approve publishing"
+        assert [c.name for c in runs.pause(run, question).choices] == ["yes", "revise", "stop"]
+        offered = [c.name for c in runs.pause(run.model_copy(update={"revisions": 2}), question).choices]
+        assert offered == ["yes", "stop"]
 
 
 class TestDocumentPipeline:

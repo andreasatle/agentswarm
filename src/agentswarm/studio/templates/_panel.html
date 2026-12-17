@@ -169,7 +169,15 @@
             <div>
               <b>{{ m.title }}</b>{% if m.current %} <span class="pill waiting">now</span>{% endif %}
               <span class="muted when">{{ m.when.astimezone().strftime("%-d %b, %H:%M") }}</span>
-              <div class="muted">{{ m.facts }}{% if m.answered %}{{ " · " if m.facts }}you {{ m.answered }}{% endif %}</div>
+              <div class="muted">{{ m.facts }}{% if m.answered %}{{ " · " if m.facts }}{{ m.who }} {{ m.answered }}{% endif %}</div>
+              {% if m.answer and m.answer.by %}
+              <details class="stand-in"><summary class="muted">why ({{ m.answer.by }})</summary>
+                <p>{{ m.answer.reasons }}</p>
+                {% if m.answer.checks %}<ul>{% for c in m.answer.checks %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+                {% if m.answer.drop %}<p class="muted">unticked: {{ m.answer.drop|join(", ") }}</p>{% endif %}
+                {% if m.answer.add %}<ul>{% for a in m.answer.add %}<li>added: {{ a }}</li>{% endfor %}</ul>{% endif %}
+              </details>
+              {% endif %}
             </div>
             <div class="moment-actions">{{ actions(m) }}</div>
           </div>

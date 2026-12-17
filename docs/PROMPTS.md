@@ -45,6 +45,7 @@ A worker (`llm/workers.py`) makes each call the same way:
 | [Writer (documents): one section of the outline in one answer, from its sources](#writer-documents-one-section-of-the-outline-in-one-answer-from-its-sources) | (`Writer`) | `SectionDraft` |
 | [Writer on passages (documents, when the writer's `retrieval` is set): the section from what search found in its sources, saying whether that was enough](#writer-on-passages-documents-when-the-writers-retrieval-is-set-the-section-from-what-search-found-in-its-sources-saying-whether-that-was-enough) | (`Writer`) | `PassageDraft` |
 | [Benchmark judge (not part of any run): reader-facing flaws in a finished document](#benchmark-judge-not-part-of-any-run-reader-facing-flaws-in-a-finished-document) | (`ReaderJudge`) | `JudgeReport` |
+| [The stand-in: a model in the user's seat at a pause the run may hand over (any project)](#the-stand-in-a-model-in-the-users-seat-at-a-pause-the-run-may-hand-over-any-project) | (`StandIn`) | `StandInReply` |
 | [The document's red team: flaws in a finished document as a whole, each shown by a quote](#the-documents-red-team-flaws-in-a-finished-document-as-a-whole-each-shown-by-a-quote) | (`DocumentRedTeam`) | `Findings` |
 | [Citation audit, and the referee of a claims finding: does the cited source support a document's statement?](#citation-audit-and-the-referee-of-a-claims-finding-does-the-cited-source-support-a-documents-statement) | (`CitationAudit`) | `CitationAnswer` |
 | [Claim checker (review, `claims` perspective): one cited statement against its source](#claim-checker-review-claims-perspective-one-cited-statement-against-its-source) | (`ClaimChecker`) | `ClaimVerdict` |
@@ -2829,6 +2830,174 @@ class Flaw(Frozen):
 `ReaderJudge`: The benchmark's judge: reader-facing flaws in a finished document, each backed by a verbatim quote.
 
 Flaws whose quote isn't in the document are dropped. It judges form and clarity only; whether claims are true is the citation audit's job.
+
+## The stand-in: a model in the user's seat at a pause the run may hand over (any project)
+
+### StandIn
+
+`agentswarm.control.stand_in.StandIn`: Answers a pause it may answer as the person who owns the run would, from the pause and its evidence. Version `1caa8e909864`.
+
+```text
+You stand in for the person who owns this run, at a point where the run waits for their decision. Answer as a careful owner would: approve what meets the criteria, and don't approve what doesn't.
+
+The pause gives what is asked (title and details), the choices and what each does, the items you may untick, the criteria a good answer meets, and the evidence: files worth reading first. Verify before you decide. Never take a claim in the pause on trust when the files can settle it: read the passage it is about, search the files for the source it relies on, and recompute any number a decision depends on with calculate. An item whose claim the evidence shows to be wrong, or that the criteria say can't be acted on, is unticked; an item the evidence bears out stays ticked.
+
+Choose exactly one of the pause's choices, by its name. Add text only where the pause says it takes text. List what you checked and what you found, then give your reasons briefly; a person will read them to judge your decision.
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "goal": "A document on: how a large language model works inside\nFor: an AI practitioner",
+  "pause": {
+    "title": "Approve publishing",
+    "details": "Citations: 18 of 20 cited statements fully supported (90%).\nThe red team's findings, to fix unless you untick them (1):\n1. Step 6: the decoding time is 46 to 3.8 microseconds per token here, against 47 and 3.9 ms per step in the table.",
+    "choices": [
+      {
+        "name": "yes",
+        "meaning": "the document is finished: the run ends here"
+      },
+      {
+        "name": "revise",
+        "meaning": "one more round: the writers make the ticked findings"
+      },
+      {
+        "name": "stop",
+        "meaning": "end the run here, without a finished document"
+      }
+    ],
+    "items": [
+      "Step 6: the decoding time is 46 to 3.8 microseconds per token here, against ..."
+    ],
+    "text": "instructions for the writers, one change a line",
+    "criteria": [
+      "Check every finding against the document and its sources before keeping it."
+    ],
+    "evidence": [
+      "board/document.md",
+      "sources"
+    ],
+    "delegable": true
+  }
+}
+</data>
+```
+
+### Payload types
+
+```python
+class StandInRequest(Frozen):
+    goal: str  # what the run is for, in its owner's words
+    pause: Pause
+
+
+class Pause(Frozen):
+    """A question a run waits on, as a person sees it, with what a stand-in needs to answer it."""
+
+    title: str
+    details: str
+    choices: tuple[PauseChoice, ...]
+    items: tuple[str, ...] = ()  # what may be unticked, numbered from 1
+    text: str | None = None  # what lines of text the answer may add (own questions, instructions); None: none
+    criteria: tuple[str, ...] = ()  # what a good answer meets
+    evidence: tuple[str, ...] = ()  # files or folders worth reading first, relative to the folder
+    # whether a stand-in may answer it at all: set by the code that asks, off unless it is safe to hand over
+    delegable: bool = False
+
+
+class PauseChoice(Frozen):
+    name: str  # what the answer says, e.g. "yes", "revise"
+    meaning: str  # what it does, in plain words
+```
+
+### Tools
+
+`EvidenceToolbox`:
+
+- `list_files() -> str`: List every file you may read, one path per line, relative to the folder.
+- `read_file(path: str) -> str`: Return the text of the file at `path`, relative to the folder.
+- `search(pattern: str) -> str`: Find the lines matching `pattern` (a regular expression, case ignored) in every file, as `path:line: text`; use it to find where a passage or a number is before reading the whole file.
+- `calculate(expression: str) -> str`: Evaluate arithmetic, with exp, log, log2, log10, sqrt, abs, round, min, max and sum, e.g. `exp(1.41) / (2*exp(0.71) + exp(1.41))`; use it to check any number a decision depends on.
+
+### Answer
+
+```python
+class StandInReply(Frozen):
+    """The stand-in's answer, with its reasons and what it checked: shown wherever a person's answer is."""
+
+    checks: tuple[str, ...] = Field(
+        description="each thing you verified before deciding, and what you found: the file and the passage, "
+        "or the calculation and its result"
+    )
+    choice: str = Field(description="the name of one of the pause's choices")
+    untick: tuple[int, ...] = Field(default=(), description="the numbers of the items to untick, if any")
+    add: tuple[str, ...] = Field(
+        default=(), description="lines of text to add, only where the pause takes text"
+    )
+    reasons: str = Field(description="why this choice, in two or three sentences a person can check")
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "description": "The stand-in's answer, with its reasons and what it checked: shown wherever a person's answer is.",
+  "properties": {
+    "checks": {
+      "description": "each thing you verified before deciding, and what you found: the file and the passage, or the calculation and its result",
+      "items": {
+        "type": "string"
+      },
+      "title": "Checks",
+      "type": "array"
+    },
+    "choice": {
+      "description": "the name of one of the pause's choices",
+      "title": "Choice",
+      "type": "string"
+    },
+    "untick": {
+      "default": [],
+      "description": "the numbers of the items to untick, if any",
+      "items": {
+        "type": "integer"
+      },
+      "title": "Untick",
+      "type": "array"
+    },
+    "add": {
+      "default": [],
+      "description": "lines of text to add, only where the pause takes text",
+      "items": {
+        "type": "string"
+      },
+      "title": "Add",
+      "type": "array"
+    },
+    "reasons": {
+      "description": "why this choice, in two or three sentences a person can check",
+      "title": "Reasons",
+      "type": "string"
+    }
+  },
+  "required": [
+    "checks",
+    "choice",
+    "reasons"
+  ],
+  "title": "StandInReply",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`StandIn`: Answers a pause it may answer as the person who owns the run would, from the pause and its evidence.
 
 ## The document's red team: flaws in a finished document as a whole, each shown by a quote
 

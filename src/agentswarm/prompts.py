@@ -16,6 +16,14 @@ from typing import Any, ClassVar, Self, Union, get_args, get_origin
 
 from pydantic import BaseModel
 
+from agentswarm.control.stand_in import (
+    EvidenceToolbox,
+    Pause,
+    PauseChoice,
+    StandIn,
+    StandInReply,
+    StandInRequest,
+)
 from agentswarm.core.domain import (
     ArtifactId,
     AttackFocus,
@@ -138,7 +146,9 @@ from agentswarm.teams.specifier import (
 )
 from agentswarm.teams.stateless import BuildState, BuildStep, Outcome, StatelessBuilder
 
-type ToolboxClass = type[WorktreeToolbox] | type[AnalysisToolbox] | type[ReadingToolbox]
+type ToolboxClass = (
+    type[WorktreeToolbox] | type[AnalysisToolbox] | type[ReadingToolbox] | type[EvidenceToolbox]
+)
 
 
 @dataclass(frozen=True)
@@ -372,6 +382,30 @@ class SampleData:
             sources=("arxiv-org-deepseek-v3-technical-report.pdf", "lmsys-org-deploying-deepseek.txt"),
             document="# Serving one MoE model\n\n## Prefill versus decode\n\nSection 5 showed ...\n\n"
             "## References\n\n[^1]: lmsys.org (n.d.). [*Deploying DeepSeek ...*](https://www.lmsys.org/...).",
+        )
+
+    @classmethod
+    def paused(cls) -> StandInRequest:
+        return StandInRequest(
+            goal="A document on: how a large language model works inside\nFor: an AI practitioner",
+            pause=Pause(
+                title="Approve publishing",
+                details="Citations: 18 of 20 cited statements fully supported (90%).\nThe red team's "
+                "findings, to fix unless you untick them (1):\n1. Step 6: the decoding time is 46 to 3.8 "
+                "microseconds per token here, against 47 and 3.9 ms per step in the table.",
+                choices=(
+                    PauseChoice(name="yes", meaning="the document is finished: the run ends here"),
+                    PauseChoice(
+                        name="revise", meaning="one more round: the writers make the ticked findings"
+                    ),
+                    PauseChoice(name="stop", meaning="end the run here, without a finished document"),
+                ),
+                items=("Step 6: the decoding time is 46 to 3.8 microseconds per token here, against ...",),
+                text="instructions for the writers, one change a line",
+                criteria=("Check every finding against the document and its sources before keeping it.",),
+                evidence=("board/document.md", "sources"),
+                delegable=True,
+            ),
         )
 
     @classmethod
@@ -692,6 +726,14 @@ class PromptCatalogue:
                 SampleData.judged(),
                 JudgeReport,
                 None,
+            ),
+            CallFamily(
+                "The stand-in: a model in the user's seat at a pause the run may hand over (any project)",
+                (Caller("", StandIn, StandIn.INSTRUCTIONS),),
+                StandIn,
+                SampleData.paused(),
+                StandInReply,
+                EvidenceToolbox,
             ),
             CallFamily(
                 "The document's red team: flaws in a finished document as a whole, each shown by a quote",

@@ -32,6 +32,10 @@
         </select>
       </label>
     </div>
+    <label class="check">
+      <input type="checkbox" name="stand_in" value="on"{% if values.get("stand_in", "on") == "on" %} checked{% endif %}>
+      <span>Let the stand-in answer the pauses <small>a model in your seat approves the questions, the sources and the finished document, its reasons kept in the history; anything about money still waits for you</small></span>
+    </label>
     <label class="field">
       <span>Name <small>for its folder and page address</small></span>
       <input name="name" value="{{ values.name or '' }}" pattern="[a-z0-9][a-z0-9\-]{0,59}" placeholder="from the topic" data-slug-of="topic">
