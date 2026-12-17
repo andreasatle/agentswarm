@@ -46,3 +46,15 @@ Claude's interventions per run, counted from the runs' `NOTE-by-claude.md` files
 
 - The four pauses above: is approving the scope one pause too many? Built as its own pause (2026-11-23, see step 2); it can still be folded into the source approval if it proves a chore.
 - Should the fetch requests ever include paid access (a paper behind a paywall the user may have through a library), or only free copies?
+
+## The stand-in: an LLM in the user's seat (decided 2026-12-17)
+
+The user, 2026-12-17: "shouldn't we split the problem in two. One that we have now, and one outer loop, where the human gets replaced by an LLM", and "I want it fully automatic from the start". Writing is then one run among others: it ends when the document is finished (that is what "publish" means here), and a finished document is an event that can start another run deciding what to do with it (goal 16).
+
+**The split.** The inner run (the pipeline, its pauses, the studio) stays as it is. The outer loop is a stand-in that answers each pause through the same typed interface a person uses: it reads the run's `Question` and the run's folder (document, sources, audit) and returns an `Answer`. It can do exactly what a person in the studio can, no more; where it needs a choice the studio lacks (search again for an uncovered question), the choice is added to the studio, for people too. A person can still answer any pause instead.
+
+**Why it is needed (the evidence, runs of 2026-12-15 to 12-17).** Claude answered every pause of seo-small-sites, model-map and llm-inside and intervened beyond them: unticked red-team findings that were false (correct numbers called a contradiction) or unfixable (a tokenizer no source describes), recomputed a softmax to confirm a finding, judged the sources thin, and decided when a draft was good enough while the 20-statement audit swung from 45% to 90% on the same text.
+
+**Its decisions, one per pause:** the scope (keep or untick questions), the sources (approve, or search again where a question has no quoted passage), failed sections (retry, accept or drop), and the publishing pause (which findings are real, checked against the cited source and, for arithmetic, by code; another round or end). It stops when no verified finding is left, when a round didn't improve, or at the round and budget limits. Every answer is written to the board with its reasons.
+
+**Fully automatic from the start,** without an override window (the user's choice). Its first runs are compared with what Claude would have decided, and the differences reported.
