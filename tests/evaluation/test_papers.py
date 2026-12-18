@@ -26,6 +26,7 @@ from agentswarm.evaluation.papers import (
     Standing,
     TavilySearch,
     ThreadAnswer,
+    ThreadExcerpt,
     WebPage,
     WiderTitles,
     WikipediaSearch,
@@ -1238,3 +1239,33 @@ class TestWiderTitles:
     def test_without_a_web_search_the_record_is_still_offered_for_the_user_to_fetch(self) -> None:
         good = WiderTitles(FakeSearch({}), (), self.Catalogue()).titled(self.GOOD)
         assert good is not None and good.pdfs == ()
+
+
+class TestThreadExcerpt:
+    FILLER = "Transformers are trained on large corpora of text with a next token objective.\n\n"
+    ANSWER = "Inter-annotator agreement among labelers was 73 percent on held-out comparisons."
+    THREAD = "How is annotation quality measured (agreement between labelers)?"
+
+    def long(self) -> str:
+        return self.FILLER * 300 + self.ANSWER + "\n\n" + self.FILLER * 300
+
+    def test_an_answer_deep_in_a_long_source_is_read(self) -> None:
+        text = self.long()
+        assert self.ANSWER not in PaperFinder.readable(text)[: PaperFinder.EXCERPT]  # the old cut missed it
+        excerpt = ThreadExcerpt(PaperFinder.EXCERPT).excerpt(text, [self.THREAD])
+        assert self.ANSWER in excerpt
+        assert excerpt.startswith(PaperFinder.readable(self.FILLER))
+        assert len(excerpt) <= PaperFinder.EXCERPT
+
+    def test_a_short_source_is_read_whole_and_no_threads_read_the_start(self) -> None:
+        short = self.FILLER * 3
+        assert ThreadExcerpt(12000).excerpt(short, [self.THREAD]) == PaperFinder.readable(short)
+        assert ThreadExcerpt(500).excerpt(self.long(), []) == PaperFinder.readable(self.long())[:500]
+
+    def test_each_open_thread_gets_its_passage(self) -> None:
+        other = "Deduplication with MinHash removed near-duplicate documents from the corpus."
+        text = (
+            self.FILLER * 200 + self.ANSWER + "\n\n" + self.FILLER * 200 + other + "\n\n" + self.FILLER * 200
+        )
+        excerpt = ThreadExcerpt(8000).excerpt(text, [self.THREAD, "How is data deduplicated with MinHash?"])
+        assert self.ANSWER in excerpt and other in excerpt

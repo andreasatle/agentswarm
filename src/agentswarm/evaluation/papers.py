@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import html
 import json
+import math
 import os
 import re
 import subprocess
@@ -32,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentswarm.core.domain import Reference
 from agentswarm.llm.workers import Worker
+from agentswarm.retrieval.passages import Chunker
 
 
 class Frozen(BaseModel):
@@ -1219,11 +1221,103 @@ class Found(Frozen):
 
 
 class SourceExcerpt(Frozen):
-    """The start of a downloaded source, as the coverage check reads it."""
+    """A downloaded source as the coverage check reads it: its start, then its passages on the open threads."""
 
     file: str
     title: str
     text: str
+
+
+class ThreadExcerpt:
+    """What the coverage check reads of a source: its start, then the passages that best match each thread
+    still open, taken in turn, within the same length. Until 2026-12-18 it read the first 12,000 characters
+    only, and a long paper's answer further in was never seen: in the data run, Ouyang 2022's labeller
+    agreement figures sit 27,000 characters in, and the annotation thread stayed open through two searches
+    that had already found its sources (docs/design/web-research.md)."""
+
+    HEAD = 4000  # characters of the start: the title, abstract and introduction say what a source is about
+    PASSAGE = 800  # characters of a passage: a few sentences, so a 12,000 excerpt holds about ten
+    GAP = " [...] "
+    STOP: ClassVar[frozenset[str]] = frozenset(
+        [
+            "what",
+            "which",
+            "when",
+            "where",
+            "does",
+            "with",
+            "from",
+            "that",
+            "this",
+            "they",
+            "them",
+            "their",
+            "there",
+            "these",
+            "those",
+            "into",
+            "also",
+            "have",
+            "been",
+            "more",
+            "most",
+            "much",
+            "many",
+            "some",
+            "such",
+            "than",
+            "then",
+            "each",
+            "what",
+            "how",
+            "why",
+            "used",
+            "using",
+            "uses",
+            "kept",
+            "high",
+        ]
+    )
+
+    def __init__(self, size: int, chunker: Chunker | None = None) -> None:
+        self._size = size
+        self._chunker = chunker or Chunker(self.PASSAGE)
+
+    @classmethod
+    def terms(cls, text: str) -> set[str]:
+        """A question's or passage's content words, plurals folded."""
+        words = re.findall(r"[a-z][a-z0-9-]{3,}", text.lower())
+        return {w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in words if w not in cls.STOP}
+
+    def excerpt(self, text: str, threads: Sequence[str]) -> str:
+        whole = PaperFinder.readable(text)
+        if len(whole) <= self._size or not threads:
+            return whole[: self._size]
+        head = whole[: self.HEAD]
+        passages = [PaperFinder.readable(p.text) for p in self._chunker.passages("", text)]
+        later = [(n, p) for n, p in enumerate(passages) if p and p not in head]
+        held = [self.terms(p) for _, p in later]
+        documents = len(later) or 1
+        weight = {term: math.log(1 + documents / sum(term in h for h in held)) for h in held for term in h}
+        rankings: list[list[int]] = []
+        for thread in threads:
+            wanted = self.terms(thread)
+            scored = [(sum(weight[t] for t in wanted & h), i) for i, h in enumerate(held)]
+            rankings.append([i for score, i in sorted(scored, key=lambda x: (-x[0], x[1])) if score > 0])
+        chosen: set[int] = set()
+        room = self._size - len(head)
+        while room > 0 and any(rankings):
+            for ranking in rankings:
+                while ranking and ranking[0] in chosen:
+                    ranking.pop(0)
+                if not ranking:
+                    continue
+                i = ranking.pop(0)
+                cost = len(later[i][1]) + len(self.GAP)
+                if cost <= room:
+                    chosen.add(i)
+                    room -= cost
+        return head + "".join(self.GAP + later[i][1] for i in sorted(chosen))
 
 
 class CoverageRequest(Frozen):
@@ -1645,10 +1739,11 @@ Search ranks by matching words, so a thread's canonical work is often found only
         return self._threads[number - 1]
 
     async def check(
-        self, topic: str, know: str, picked: Sequence[Found], out: Path
+        self, topic: str, know: str, picked: Sequence[Found], out: Path, done: Sequence[str] = ()
     ) -> tuple[tuple[CoveredThread, ...], FollowUp]:
         """The threads the downloaded sources answer, each with a passage found in its source, and the
-        follow-up titles and queries for the rest."""
+        follow-up titles and queries for the rest. `done`: threads answered at an earlier check, kept
+        anyway, so each source's excerpt is spent on the others."""
         texts: dict[str, str] = {}
         for found in picked:
             if found.file is not None:
@@ -1657,13 +1752,15 @@ Search ranks by matching words, so a thread's canonical work is often found only
                 except (OSError, RuntimeError):  # a file that gives no text answers nothing
                     continue
         titles = {f.file: f.paper.title for f in picked}
+        still = [t for t in self._threads if t not in done] or list(self._threads)
+        excerpt = ThreadExcerpt(self.EXCERPT)
         request = CoverageRequest(
             topic=topic,
             reader_knows=know,
             brief=self._brief,
             threads=self.numbered(),
             sources=tuple(
-                SourceExcerpt(file=file, title=titles[file], text=self.readable(text)[: self.EXCERPT])
+                SourceExcerpt(file=file, title=titles[file], text=excerpt.excerpt(text, still))
                 for file, text in texts.items()
             ),
         )
@@ -1711,7 +1808,7 @@ Search ranks by matching words, so a thread's canonical work is often found only
         progress: list[int] = []
         rounds: list[SearchRound] = []
         for round in range(self.ROUNDS + 1) if self._threads else ():
-            checked, follow = await self.check(topic, know, picked, out)
+            checked, follow = await self.check(topic, know, picked, out, [c.thread for c in covered])
             covered = self.kept(covered, checked)
             progress.append(len(covered))
             stalled = len(progress) > 1 and progress[-1] <= progress[-2]
@@ -1759,7 +1856,7 @@ Search ranks by matching words, so a thread's canonical work is often found only
         covered = tuple(c for c in folder.answered if c.file in here)  # not from a source removed since
         progress = folder.progress
         if self._threads and added:
-            checked, _ = await self.check(topic, know, picked, out)
+            checked, _ = await self.check(topic, know, picked, out, [c.thread for c in covered])
             covered = self.kept(covered, checked)
             progress = (*progress, len(covered))
         updated = folder.model_copy(
