@@ -577,6 +577,21 @@ class TestDocumentPipeline:
         assert project.reviews == 0
 
 
+class TestAuditTrend:
+    @staticmethod
+    def audit(supported: int) -> AuditResult:
+        return AuditResult(supported=supported, partly=0, unsupported=10 - supported, unruled=0)
+
+    def test_a_round_that_lowers_the_support_is_named(self) -> None:
+        line = DocumentPipeline.trend((self.audit(7), self.audit(9), self.audit(7)))
+        assert "70% → 90% → 70%" in line
+        assert "below an earlier 90%" in line
+
+    def test_a_rising_support_is_only_listed_and_one_audit_not_at_all(self) -> None:
+        assert "below" not in DocumentPipeline.trend((self.audit(7), self.audit(9)))
+        assert DocumentPipeline.trend((self.audit(7),)) == ""
+
+
 class TestCutShort:
     def test_a_step_a_limit_cuts_short_waits_to_be_retried_not_carried_on(self, tmp_path: Path) -> None:
         ledger = Ledger()

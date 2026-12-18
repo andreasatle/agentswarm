@@ -36,6 +36,7 @@ from agentswarm.pipeline.history import Checkpoint, History, Moment, RunFiles, T
 from agentswarm.pipeline.policy import Policy
 from agentswarm.pipeline.run import (
     Answer,
+    AuditResult,
     Choice,
     DocumentRun,
     Question,
@@ -415,6 +416,7 @@ class DocumentPipeline:
 
     def approve_publishing(self, run: DocumentRun) -> Update:
         audit = run.audits[-1].render() if run.audits else "not audited"
+        trend = self.trend(run.audits)
         spent = self._stages.spending.spent(run)
         issues = (
             ReferenceCheck.issues(run.document.read_text())
@@ -439,7 +441,7 @@ class DocumentPipeline:
             Question(
                 title=self.PUBLISHING_QUESTION,
                 details=f"The document: {run.document}\nCitations: {audit}; fact reviews: {run.reviews}; "
-                f"your rounds of changes: {run.revisions}.\n{listed}{noted}{references}"
+                f"your rounds of changes: {run.revisions}.\n{trend}{listed}{noted}{references}"
                 f"Cost: ${spent:.2f} of ${run.request.budget:.2f}.\n"
                 "yes writes the page beside the run. revise has the writers make the ticked findings and "
                 "your own instructions in one round (about "
@@ -452,6 +454,11 @@ class DocumentPipeline:
                 criteria=(
                     "Check every finding against the document and its sources before keeping it: untick one "
                     "the document or a source shows to be wrong, and recompute any number it is about.",
+                    "Untick only on what you read in this run's files, and name the file in your checks; "
+                    "never from memory of a paper or of the field.",
+                    "When the latest audit is below an earlier one, the last round made the document worse: "
+                    "don't publish it as it is; revise, telling the writers to remove or source what that "
+                    "round added without support.",
                     "Untick a finding no source could fix: the writers may only write what the sources say, "
                     "and saying so is right.",
                     "Choose revise when a real flaw stays ticked or you add an instruction for one; yes when "
@@ -505,6 +512,21 @@ class DocumentPipeline:
         if answer.choice is Choice.BUDGET and answer.budget is not None:
             update["request"] = run.request.model_copy(update={"budget": answer.budget})
         return update
+
+    @staticmethod
+    def trend(audits: tuple[AuditResult, ...]) -> str:
+        """The citation support audit by audit, so a round of changes that lowered it is seen at the
+        publishing (2026-12-18: the data run's second round fell from 90% to 70% and was published)."""
+        if len(audits) < 2:
+            return ""
+        line = "Citations fully supported, audit by audit: " + " → ".join(f"{a.share:.0%}" for a in audits)
+        best = max(audits[:-1], key=lambda a: a.share)
+        if audits[-1].share < best.share:
+            line += (
+                f". The latest is below an earlier {best.share:.0%}: the last round lowered the support "
+                "(the earlier versions are kept in the run's history)"
+            )
+        return line + ".\n"
 
     @staticmethod
     def written(run: DocumentRun) -> tuple[str, ...]:
