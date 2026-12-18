@@ -18,7 +18,7 @@ import math
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -135,16 +135,28 @@ class Calculator:
         raise ValueError(f"not arithmetic: {ast.unparse(node)}")
 
 
+class Converter(Protocol):
+    """A document's text, whatever its kind (a PDF, a web page)."""
+
+    def read(self, path: Path) -> str: ...
+
+
 class EvidenceToolbox:
     """Read-only tools over the folder a pause names, and a calculator."""
 
     READ_LIMIT = 100_000
+    # characters of a converted source: its opening (the abstract, the introduction) shows what it is; a
+    # search finds the rest. Whole papers on every read would cost the stand-in dollars per pause
+    SOURCE_LIMIT = 20_000
     HITS = 40  # lines a search returns
     TOOLS: ClassVar[tuple[str, ...]] = ("list_files", "read_file", "search", "calculate")
+    PLAIN: ClassVar[tuple[str, ...]] = (".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".py", ".toml")
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, converter: Converter | None = None) -> None:
         self._folder = folder
         self._files = ConfinedFiles(folder)
+        # PDFs and pages as text: without it the stand-in read none of a run's PDFs (data-for-ai, 2026-12-17)
+        self._converter = converter
 
     def tools(self) -> Sequence[Callable[..., str]]:
         return [getattr(self, name) for name in self.TOOLS]
@@ -161,10 +173,13 @@ class EvidenceToolbox:
         return "\n".join(self.paths())
 
     def read_file(self, path: str) -> str:
-        """Return the text of the file at `path`, relative to the folder."""
+        """Return the text of the file at `path`, relative to the folder; a PDF or a web page as its text, its
+        first 20,000 characters (use search for a passage further in)."""
         try:
+            if self._converter is not None and Path(path).suffix.lower() not in self.PLAIN:
+                return self._converter.read(self._files.path(path))[: self.SOURCE_LIMIT]
             return self._files.read(path, self.READ_LIMIT)
-        except (OSError, UnicodeDecodeError, UnsafePath) as error:
+        except (OSError, UnicodeDecodeError, UnsafePath, RuntimeError) as error:
             return f"error: {error}"
 
     def search(self, pattern: str) -> str:
@@ -216,12 +231,16 @@ class StandIn:
     def __init__(self, worker: Worker) -> None:
         self._worker = worker
 
-    async def answer(self, goal: str, pause: Pause, folder: Path) -> StandInReply:
+    async def answer(
+        self, goal: str, pause: Pause, folder: Path, converter: Converter | None = None
+    ) -> StandInReply:
         """The reply, checked against the pause; raises NotForTheStandIn when the pause stays a person's."""
         if not pause.delegable:
             raise NotForTheStandIn(f"{pause.title!r} is for a person to answer")
         request = StandInRequest(goal=goal, pause=pause)
-        reply = await self._worker.run(self.INSTRUCTIONS, request, StandInReply, EvidenceToolbox(folder))
+        reply = await self._worker.run(
+            self.INSTRUCTIONS, request, StandInReply, EvidenceToolbox(folder, converter)
+        )
         self.check(pause, reply)
         return reply
 

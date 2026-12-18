@@ -116,10 +116,13 @@ class MeteredModel:
 
     MODEL = "planner"  # a strong model: the choice of sources shapes the whole document
 
-    def __init__(self, record_as: str, model: str | None = None, temperature: float | None = None) -> None:
+    def __init__(
+        self, record_as: str, model: str | None = None, temperature: float | None = None, calls: int = 1
+    ) -> None:
         self._record_as = record_as
         self._model = model or self.MODEL
         self._temperature = temperature  # None: the template's
+        self._calls = calls  # model calls a worker may make: more than one only where it uses tools
         self.spent = 0.0
 
     def worker(self) -> Worker:
@@ -136,7 +139,7 @@ class MeteredModel:
             if shared is not None:
                 shared.record(self._record_as, model.account, usd)
 
-        return LangChainWorkers(ChatModels(models)).worker(self._model, 1, meter)
+        return LangChainWorkers(ChatModels(models)).worker(self._model, self._calls, meter)
 
 
 class SourceStage:
@@ -502,6 +505,9 @@ class StandInStage:
     run's; it reads the run's folder, nothing outside it."""
 
     MODEL = "planner"
+    # model calls for one answer: to list, search and read some sources, then answer. It had 1, so it never
+    # read what it listed ("a call limit stopped this check", data-for-ai, 2026-12-17)
+    CALLS = 16
 
     @property
     def model(self) -> str:
@@ -510,8 +516,8 @@ class StandInStage:
     def answer(self, run: DocumentRun, pause: Pause) -> StandInReply:
         goal = f"A document on: {run.request.topic}\nFor: {run.request.reader}"
         goal += f"\nThe brief, in the owner's words: {run.request.goal}" if run.request.goal else ""
-        worker = MeteredModel(Names.project(run), self.MODEL).worker()
-        return asyncio.run(StandIn(worker).answer(goal, pause, run.folder))
+        worker = MeteredModel(Names.project(run), self.MODEL, calls=self.CALLS).worker()
+        return asyncio.run(StandIn(worker).answer(goal, pause, run.folder, SourceText()))
 
 
 class Stages:

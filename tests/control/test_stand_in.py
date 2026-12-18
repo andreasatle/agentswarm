@@ -90,3 +90,26 @@ class TestStandIn:
                 asyncio.run(
                     StandIn(FakeWorker([lambda _, r=wrong: r])).answer("g", pause(items=("a",)), tmp_path)
                 )
+
+
+class UpperCase:
+    """Converts a document by upper-casing it: shows the toolbox used the converter."""
+
+    def read(self, path: Path) -> str:
+        return path.read_text().upper()
+
+
+class TestConvertedSources:
+    def test_a_pdf_is_read_through_the_converter_and_plain_files_as_they_are(self, tmp_path: Path) -> None:
+        (tmp_path / "paper.pdf").write_text("a paper on data")
+        (tmp_path / "papers.md").write_text("the list")
+        tools = EvidenceToolbox(tmp_path, UpperCase())
+        assert tools.read_file("paper.pdf") == "A PAPER ON DATA"
+        assert tools.read_file("papers.md") == "the list"
+        assert tools.search("PAPER ON") == "paper.pdf:1: A PAPER ON DATA"
+
+    def test_a_converted_source_is_cut_to_its_opening(self, tmp_path: Path) -> None:
+        (tmp_path / "long.pdf").write_text("x" * (EvidenceToolbox.SOURCE_LIMIT + 50))
+        assert (
+            len(EvidenceToolbox(tmp_path, UpperCase()).read_file("long.pdf")) == EvidenceToolbox.SOURCE_LIMIT
+        )
