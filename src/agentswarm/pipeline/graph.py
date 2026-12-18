@@ -106,6 +106,7 @@ class DocumentPipeline:
         "approve_scope",
         "find",
         "approve_sources",
+        "search",
         "write",
         "decide",
         "audit",
@@ -125,7 +126,8 @@ class DocumentPipeline:
         graph.add_conditional_edges("scope", self.after_paid("approve_scope"))
         graph.add_conditional_edges("approve_scope", self.after_approval("find"))
         graph.add_conditional_edges("find", self.after_paid("approve_sources"))
-        graph.add_conditional_edges("approve_sources", self.after_approval("write"))
+        graph.add_conditional_edges("approve_sources", self.after_sources)
+        graph.add_conditional_edges("search", self.after_paid("approve_sources"))
         graph.add_conditional_edges("write", self.after_write)
         graph.add_conditional_edges("decide", self.after_decision)
         graph.add_conditional_edges("audit", self.after_audit)
@@ -160,6 +162,21 @@ class DocumentPipeline:
             "stage": Stage.SOURCES,
             "blocked": None,
             "notes": (*run.notes, "sources found"),
+            "listing": listing,
+        }
+
+    def search(self, run: DocumentRun) -> Update:
+        """What was asked for at the sources pause, searched, before the pause asks again."""
+        blocked = self.over(run, self.policy(run).estimates.find, "search")
+        if blocked is not None:
+            return blocked
+        who = "you" if run.answer is None or run.answer.by is None else "the stand-in"
+        listing = self.apart(self._stages.sources.more, run, self.policy(run), run.asked, who)
+        return {
+            "blocked": None,
+            "asked": (),
+            "searches": run.searches + 1,
+            "notes": (*run.notes, f"searched for {len(run.asked)} more"),
             "listing": listing,
         }
 
@@ -347,13 +364,22 @@ class DocumentPipeline:
         answer = self.ask(
             Question(
                 title=self.SOURCES_QUESTION,
-                details=f"{run.listing}\nAdd or remove sources below, then approve. "
+                details=f"{run.listing}\nAdd or remove sources below, or search for more, then approve. "
                 f"Spent so far ${spent:.2f} of ${run.request.budget:.2f}; the rest is expected to cost "
                 f"about ${rest:.2f}.",
-                choices=(Choice.YES, Choice.STOP),
+                choices=(Choice.YES, Choice.SEARCH, Choice.STOP),
+                searches=True,
                 criteria=(
-                    "Approve when the sources are on the topic and trustworthy enough for the reader, even "
-                    "where some questions have no quoted passage: the writers say what no source covers.",
+                    "Open a few sources before deciding, above all those meant for the threads that matter "
+                    "most, and check that each is what its title says, on the topic, and readable.",
+                    "For a thread no source covers that a source could (facts, figures, results, how "
+                    "something works), choose search, with a few keywords narrower than the topic or the "
+                    "exact title of a work that answers it, if you are sure it exists; prefer the primary "
+                    "source (the paper, the organization's own report or documentation) to a report on it.",
+                    "Don't search for a thread the writers compose from the sources themselves (a worked "
+                    "example, a comparison, conclusions), nor again for one an earlier search here didn't "
+                    "find: the writers say what no source covers.",
+                    "Approve when the sources are on the topic and trustworthy enough for the reader.",
                     "Stop only when the sources are mostly off the topic or unusable (another language, "
                     "pages without content), so writing from them would waste the budget.",
                 ),
@@ -361,7 +387,10 @@ class DocumentPipeline:
                 delegable=True,
             )
         )
-        return self.answered(run, answer)
+        update = self.answered(run, answer)
+        if answer.choice is Choice.SEARCH:
+            update["asked"] = tuple(" ".join(a.split()) for a in answer.add if a.strip())
+        return update
 
     def decide(self, run: DocumentRun) -> Update:
         answer = self.ask(
@@ -514,6 +543,11 @@ class DocumentPipeline:
 
         return route
 
+    def after_sources(self, run: DocumentRun) -> str:
+        if run.stage is Stage.STOPPED:
+            return END
+        return "search" if run.asked else "write"
+
     def after_write(self, run: DocumentRun) -> str:
         if run.blocked:
             return "budget"
@@ -553,7 +587,7 @@ class DocumentPipeline:
         self,
         run: DocumentRun,
         need: float,
-        step: Literal["scope", "find", "write", "audit", "review", "checked", "revise"],
+        step: Literal["scope", "find", "search", "write", "audit", "review", "checked", "revise"],
     ) -> Update | None:
         if self.left(run) >= need:
             return None
@@ -578,6 +612,7 @@ class DocumentPipeline:
     # The stand-in in the user's seat (control/stand_in.py, docs/design/outer-loop.md)
 
     STAND_IN_ROUNDS: ClassVar[int] = 2  # rounds of changes it may ask for; then it must finish or stop
+    STAND_IN_SEARCHES: ClassVar[int] = 2  # rounds of searches it may ask for at the sources
     STAND_IN_ANSWERS: ClassVar[int] = 12  # answers in a row, against a loop
     MEANINGS: ClassVar[dict[Choice, str]] = {
         Choice.YES: "approve, and the run goes on",
@@ -585,6 +620,7 @@ class DocumentPipeline:
         Choice.RETRY: "try the failed parts again (it costs another attempt)",
         Choice.ACCEPT: "take the failed parts as they are and go on",
         Choice.DROP: "leave the failed parts out and go on",
+        Choice.SEARCH: "search for what the added lines name, add the sources that fit, and ask again",
         Choice.REVISE: "one more round: the writers make the ticked findings and the added instructions, "
         "then "
         "the document is audited and checked again and comes back to this question",
@@ -620,12 +656,17 @@ class DocumentPipeline:
         """The question as the stand-in is given it: rounds of changes stop being offered after a few."""
         publishing = question.title == self.PUBLISHING_QUESTION
         offered = [
-            c for c in question.choices if not (c is Choice.REVISE and run.revisions >= self.STAND_IN_ROUNDS)
+            c
+            for c in question.choices
+            if not (c is Choice.REVISE and run.revisions >= self.STAND_IN_ROUNDS)
+            and not (c is Choice.SEARCH and run.searches >= self.STAND_IN_SEARCHES)
         ]
         text = (
             "instructions for the writers, one change a line: quote a passage in double quotes or name a "
             "section's title to place it"
             if question.instructions
+            else "searches, one a line, with search: a few keywords, or a work's exact title"
+            if question.searches and Choice.SEARCH in offered
             else "questions of your own, one a line"
             if question.items
             else None
@@ -672,6 +713,13 @@ class DocumentPipeline:
                 raise ValueError("the title is one line of text")
         if question.instructions:
             self.instructed(name, question, answer)
+        elif question.searches:
+            if answer.choice is Choice.SEARCH and not any(a.strip() for a in answer.add):
+                raise ValueError(
+                    "say what to search for: a few keywords, or a work's exact title, one a line"
+                )
+            if answer.choice is not Choice.SEARCH and any(a.strip() for a in answer.add):
+                raise ValueError("searches go with search; approve takes the sources as they are")
         elif answer.add and not question.items:
             raise ValueError(f"{name} isn't asking for questions now")
         # at the publishing, unticked findings matter only to revise (the studio sends them with any choice)

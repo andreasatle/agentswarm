@@ -22,6 +22,7 @@ from agentswarm.evaluation.papers import (
     ReadingFolder,
     ReadingList,
     SearchQueries,
+    SearchRound,
     Standing,
     TavilySearch,
     ThreadAnswer,
@@ -1014,6 +1015,92 @@ class TestFollowUp:
             "Venice", "a visitor", 5, tmp_path
         )
         assert folder.answered == ()
+
+
+class TestCoverageKept:
+    """A passage plain code found in its source stays found: the coverage check is a sampled model, and the
+    last check's count lost covered threads (seo-small-sites 3, 7, 6, 2026-12-16)."""
+
+    TEXTS = TestFollowUp.TEXTS
+
+    async def test_a_thread_a_later_check_misses_stays_covered(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        fares = ThreadAnswer(thread=1, file="author-2024-fares.pdf", quote="costs 9.50 euros and lasts")
+        museums = ThreadAnswer(
+            thread=2, file="author-2024-museums.pdf", quote="the Accademia closes on Mondays"
+        )
+        coverage = [
+            Coverage(threads=[fares, ThreadAnswer(thread=2, queries=["venice museum hours"])]),
+            Coverage(threads=[ThreadAnswer(thread=1, queries=["fares"]), museums]),  # misses the fares now
+        ]
+        worker, _ = TestFollowUp().worker(coverage, asked)
+        search = TextSearch(
+            {"vaporetto": [paper("fares", "Fares")], "venice museum hours": [paper("museums", "Museums")]},
+            self.TEXTS,
+        )
+        folder = await PaperFinder(worker, search, reader=FakeReader()).find(
+            "Venice", "a visitor", 5, tmp_path
+        )
+        assert folder.progress == (1, 2)
+        assert [c.thread for c in folder.answered] == ["what it costs", "what to see"]
+        (finder_round,) = folder.rounds
+        assert finder_round.by == SearchRound.FINDER and finder_round.queries == ("venice museum hours",)
+        assert finder_round.added == ("author-2024-museums.pdf",)
+
+
+class TestAskedSearch:
+    """What a person (or their stand-in) asks for at the sources pause: searched, picked for, added, and the
+    threads checked again."""
+
+    TEXTS = TestFollowUp.TEXTS
+
+    async def test_asked_lines_are_searched_picked_for_and_the_threads_checked_again(
+        self, tmp_path: Path
+    ) -> None:
+        asked: list[BaseModel] = []
+        fares = ThreadAnswer(thread=1, file="author-2024-fares.pdf", quote="costs 9.50 euros and lasts")
+        museums = ThreadAnswer(
+            thread=2, file="author-2024-museums.pdf", quote="the Accademia closes on Mondays"
+        )
+        coverage = [
+            Coverage(threads=[fares, ThreadAnswer(thread=2)]),
+            Coverage(threads=[ThreadAnswer(thread=1), museums]),
+        ]
+        worker, picks = TestFollowUp().worker(coverage, asked)
+        search = TextSearch(
+            {
+                "vaporetto": [paper("fares", "Fares")],
+                "accademia opening hours": [paper("fares", "Fares"), paper("museums", "Museums")],
+            },
+            self.TEXTS,
+        )
+        first = await PaperFinder(worker, search, reader=FakeReader()).find(
+            "Venice", "a visitor", 5, tmp_path
+        )
+        assert first.progress == (1,)  # nothing more to search for: the check named no query
+        again = PaperFinder(worker, search, reader=FakeReader(), threads=("what it costs", "what to see"))
+        folder = await again.more("Venice", "a visitor", ["accademia  opening hours", ""], "you", tmp_path)
+        pick = picks[-1]
+        assert pick.asked == ("accademia opening hours",)
+        assert [c.id for c in pick.candidates] == ["museums"]  # found before: not offered again
+        assert [f.paper.id for f in folder.papers] == ["fares", "museums"]
+        assert folder.progress == (1, 2)
+        assert [c.thread for c in folder.answered] == ["what it costs", "what to see"]
+        assert ReadingFolder.load(tmp_path) == folder
+        assert "**Searched for you:** accademia opening hours. Added: `author-2024-museums.pdf`." in (
+            folder.render()
+        )
+
+    async def test_a_search_that_finds_nothing_new_says_so(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        worker, _ = TestFollowUp().worker([Coverage(threads=[])], asked)
+        search = TextSearch({"vaporetto": [paper("fares", "Fares")]}, self.TEXTS)
+        await PaperFinder(worker, search, reader=FakeReader()).find("Venice", "a visitor", 5, tmp_path)
+        folder = await PaperFinder(worker, search, reader=FakeReader()).more(
+            "Venice", "a visitor", ["vaporetto"], "the stand-in", tmp_path
+        )
+        assert [f.paper.id for f in folder.papers] == ["fares"] and len(asked) == 1  # no new check
+        assert "**Searched for the stand-in:** vaporetto. Added: nothing new." in folder.render()
 
 
 class TestKnownTitles:

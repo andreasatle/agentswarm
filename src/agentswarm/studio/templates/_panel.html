@@ -108,9 +108,16 @@
         <input id="drop-input" type="file" name="files" multiple accept=".pdf,.docx,.html,.htm,.txt,.md">
         <label for="drop-input"><b>Add papers you fetched by hand</b><span>Drop files here or choose them. They keep their names and are matched to the list by their title or DOI.</span></label>
       </form>
+      {% if "search" in view.question.choices %}
+      <form class="search-more" method="post" action="/runs/{{ name }}/answer">
+        <label><b>Search for more</b><span>One a line: a few keywords, or a work's exact title. What fits is added, the threads are checked again, and you are asked again.</span>
+          <textarea name="own" rows="3" placeholder="LoRA versus full fine-tuning forgetting&#10;Fine-Tuning or Retrieval? Comparing Knowledge Injection in LLMs"></textarea></label>
+        <button class="button" name="choice" value="search">{{ choices["search"] }}</button>
+      </form>
+      {% endif %}
       {% endif %}
       <div class="choices">
-        {% for c in view.question.choices %}
+        {% for c in view.question.choices if c.value != "search" %}
           {% if c.value == "budget" %}
           <form method="post" action="/runs/{{ name }}/answer" class="inline">
             <label class="money"><span>$</span><input name="budget" type="number" step="0.05" min="{{ '%.2f'|format(view.spent) }}" value="{{ '%.2f'|format(view.spent + view.run.need + 0.05) }}" aria-label="The new budget"></label>

@@ -65,6 +65,7 @@ class Studio:
         Choice.ACCEPT: "Accept as they are",
         Choice.DROP: "Leave them out",
         Choice.REVISE: "Make these changes",
+        Choice.SEARCH: "Search for more",
         Choice.STOP: "Stop the run",
     }
     STAGES: ClassVar[dict[Stage, str]] = {
@@ -493,7 +494,7 @@ class Studio:
         if view.run.stage is Stage.SCOPE:
             return "finding sources"
         if view.run.stage is Stage.SOURCES:
-            return "writing"
+            return "searching for more sources" if answer.choice is Choice.SEARCH else "writing"
         if view.run.stage is Stage.PUBLISHING:
             return "making your changes" if answer.choice is Choice.REVISE else "making the page"
         if answer.choice is Choice.BUDGET and view.run.blocked is not None:

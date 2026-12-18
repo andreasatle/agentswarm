@@ -3542,7 +3542,7 @@ Then, when the plan listed threads, the search goes on until they are covered (2
 
 `agentswarm.evaluation.papers.PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `26bebd646a2c`.
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `93a85923ccc4`.
 
 ```text
 You choose the papers a tutorial on the topic will be written from, for the reader described, from the
@@ -3553,7 +3553,8 @@ review may anchor the set. When threads are listed, the picks must cover every o
 which thread each answers, by its number. For a web page, say what kind of publisher its site is, and prefer
 official and institutional sites where a thread has them: a ticket seller's or a blogger's page only where
 nothing better covers its thread. Use only ids from the candidates. Order them as a reader should meet them,
-and say in one sentence what each adds.
+and say in one sentence what each adds. When the user asked for something to be searched, pick first the
+candidates that answer what they asked; pick none that don't fit the topic, even if fewer than asked.
 ```
 
 ### User message (sample)
@@ -3571,6 +3572,7 @@ and say in one sentence what each adds.
       "question": "Does checking each step beat checking only the answer?"
     }
   ],
+  "asked": [],
   "candidates": [
     {
       "id": "2305.20050",
@@ -3608,6 +3610,8 @@ class PickRequest(Frozen):
     papers: int  # how many to pick
     brief: str = ""  # the user's own brief, when they wrote one
     threads: tuple[Thread, ...] = ()  # what the picks must cover between them, each at least once
+    # what a person (or their stand-in) asked to search for at the sources pause: picks answer these first
+    asked: tuple[str, ...] = ()
     candidates: tuple[Candidate, ...]
 
 

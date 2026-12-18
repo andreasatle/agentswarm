@@ -61,6 +61,7 @@ class Choice(StrEnum):
     DROP = "drop"  # a failed section: leave it out
     BUDGET = "budget"  # raise the budget (with the new amount) and go on
     REVISE = "revise"  # at the publishing: one round of the ticked findings and the user's instructions
+    SEARCH = "search"  # at the sources: search for what the user's lines name, add what fits, ask again
 
 
 class Question(Frozen):
@@ -71,6 +72,7 @@ class Question(Frozen):
     choices: tuple[Choice, ...]
     items: tuple[str, ...] = ()  # what the user may untick, numbered from 1 (questions, or findings to fix)
     instructions: bool = False  # it takes the user's own instructions for the writers (the publishing)
+    searches: bool = False  # it takes searches of the user's own, one a line (the sources)
     # for a stand-in in the user's seat (control/stand_in.py): what a good answer meets, the files worth
     # reading first (relative to the run's folder), and whether it may answer at all, never where money is
     # spent (the user, 2026-12-17: some decisions are always a person's)
@@ -116,7 +118,7 @@ class Answer(Frozen):
     drop: tuple[int, ...] = ()  # the items unticked, by number: questions left out, findings not to fix
     add: tuple[
         str, ...
-    ] = ()  # the user's own questions (at the scope) or instructions (with revise), one each
+    ] = ()  # the user's own questions (at the scope), instructions (with revise) or searches, one each
     # with Choice.YES at the publishing: the document's title as the user set it (the user, 2026-11-26: the
     # writers' title ran twice as long as wanted, and nothing before publishing could change it)
     title: str | None = None
@@ -154,7 +156,7 @@ class DocumentRun(BaseModel):
     listing: str = ""  # the sources found, as the user is shown them
     sections: int = 0
     failed: tuple[str, ...] = ()  # sections that failed their checks, one line each
-    blocked: Literal["scope", "find", "write", "audit", "review", "checked", "revise"] | None = (
+    blocked: Literal["scope", "find", "search", "write", "audit", "review", "checked", "revise"] | None = (
         None  # a stage the budget wouldn't fit
     )
     need: float = 0.0  # what that stage is expected to cost
@@ -166,6 +168,8 @@ class DocumentRun(BaseModel):
     ] = ()  # the red team's findings on the finished document, shown at the publishing
     revision: Revision | None = None  # the changes the user asked for, until they are made
     revisions: int = 0  # rounds of the user's changes made
+    asked: tuple[str, ...] = ()  # searches asked for at the sources pause, until they are run
+    searches: int = 0  # rounds of searches asked for at the sources pause, run
     title: str | None = (
         None  # the title the user gave at the publishing, put on the page in place of the writers'
     )

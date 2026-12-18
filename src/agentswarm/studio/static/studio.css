@@ -216,3 +216,7 @@ body.loading::after { content: "Loading…"; position: fixed; right: 16px; botto
 .brief { margin-top: 6px; max-width: 46rem; }
 .brief summary { cursor: pointer; color: var(--muted, #777); font-size: .9rem; }
 .brief p { white-space: pre-line; font-weight: normal; font-size: .92rem; line-height: 1.5; margin: 8px 0 0; }
+.search-more { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.search-more label { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+.search-more label span { color: var(--muted); }
+.search-more textarea { width: 100%; margin-top: 6px; }

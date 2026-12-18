@@ -1188,6 +1188,8 @@ class PickRequest(Frozen):
     papers: int  # how many to pick
     brief: str = ""  # the user's own brief, when they wrote one
     threads: tuple[Thread, ...] = ()  # what the picks must cover between them, each at least once
+    # what a person (or their stand-in) asked to search for at the sources pause: picks answer these first
+    asked: tuple[str, ...] = ()
     candidates: tuple[Candidate, ...]
 
 
@@ -1270,6 +1272,18 @@ class CoveredThread(Frozen):
     quote: str
 
 
+class SearchRound(Frozen):
+    """One round of searching after the first: what was searched for, by whom, and the files it added; kept
+    so a search that stalls can be read afterwards (ai-roi, 2026-12-13: the check's answers weren't kept)."""
+
+    by: str  # FINDER for its own follow-ups, else who asked at the sources pause
+    queries: tuple[str, ...] = ()
+    titles: tuple[str, ...] = ()
+    added: tuple[str, ...] = ()  # the files the round added
+
+    FINDER: ClassVar[str] = "the finder"
+
+
 class TextReader(Protocol):
     def read(self, path: Path) -> str: ...
 
@@ -1282,8 +1296,14 @@ class ReadingFolder(Frozen):
     topic: str
     papers: tuple[Found, ...]
     threads: tuple[str, ...] = ()  # what the request needs covered, as the search plan listed it
-    answered: tuple[CoveredThread, ...] = ()  # threads answered by a quoted passage, at the last check
-    progress: tuple[int, ...] = ()  # threads covered at each check: after the first search, after each round
+    # threads answered by a quoted passage, at any check: a passage plain code found in its source stays
+    # found, though a later check, a sampled model, may miss it (seo-small-sites 3, 7, 6 and
+    # agentic-misalignment 6, 7, 6, 2026-12-16: the last check's count lost a covered thread)
+    answered: tuple[CoveredThread, ...] = ()
+    progress: tuple[
+        int, ...
+    ] = ()  # threads covered after each check: after the first search, after each round
+    rounds: tuple[SearchRound, ...] = ()
 
     RECORDS: ClassVar[str] = "papers.json"
     LISTING: ClassVar[str] = "papers.md"
@@ -1403,6 +1423,11 @@ class ReadingFolder(Frozen):
             uncovered = [t for t in self.threads if all(f.covers != t for f in self.papers)]
         if uncovered:
             lines += ["", "**Threads no source covers:** " + "; ".join(uncovered)]
+        for r in self.rounds:
+            if r.by != SearchRound.FINDER:
+                searched = "; ".join(dict.fromkeys((*r.queries, *r.titles)))
+                added = ", ".join(f"`{a}`" for a in r.added) or "nothing new"
+                lines += ["", f"**Searched for {r.by}:** {searched}. Added: {added}."]
         missing = [f for f in self.papers if f.file is None and f.removed is None]
         if missing:
             lines += [
@@ -1451,7 +1476,8 @@ review may anchor the set. When threads are listed, the picks must cover every o
 which thread each answers, by its number. For a web page, say what kind of publisher its site is, and prefer
 official and institutional sites where a thread has them: a ticket seller's or a blogger's page only where
 nothing better covers its thread. Use only ids from the candidates. Order them as a reader should meet them,
-and say in one sentence what each adds."""
+and say in one sentence what each adds. When the user asked for something to be searched, pick first the
+candidates that answer what they asked; pick none that don't fit the topic, even if fewer than asked."""
 
     COVER = """\
 You check which of the threads a document must cover are answered by the sources found so far, for the reader
@@ -1584,14 +1610,17 @@ Search ranks by matching words, so a thread's canonical work is often found only
         papers: int,
         candidates: Sequence[Candidate],
         threads: tuple[Thread, ...] | None = None,
+        asked: tuple[str, ...] = (),
     ) -> list[Found]:
-        """`threads`: those the picks must cover; all of them unless given (a follow-up round: the gaps)."""
+        """`threads`: those the picks must cover; all of them unless given (a follow-up round: the gaps).
+        `asked`: what a person asked to search for, answered first."""
         request = PickRequest(
             topic=topic,
             reader_knows=know,
             papers=papers,
             brief=self._brief,
             threads=self.numbered() if threads is None else threads,
+            asked=asked,
             candidates=self.shown(candidates),
         )
         chosen = await self._worker.run(self.PICK, request, ReadingList)
@@ -1680,8 +1709,10 @@ Search ranks by matching words, so a thread's canonical work is often found only
         )
         covered: tuple[CoveredThread, ...] = ()
         progress: list[int] = []
+        rounds: list[SearchRound] = []
         for round in range(self.ROUNDS + 1) if self._threads else ():
-            covered, follow = await self.check(topic, know, picked, out)
+            checked, follow = await self.check(topic, know, picked, out)
+            covered = self.kept(covered, checked)
             progress.append(len(covered))
             stalled = len(progress) > 1 and progress[-1] <= progress[-2]
             if len(covered) == len(self._threads) or stalled or round == self.ROUNDS:
@@ -1690,15 +1721,72 @@ Search ranks by matching words, so a thread's canonical work is often found only
             gaps = tuple(t for t in self.numbered() if t.question not in held)
             more = await self.searched(follow)
             extra = await self.pick(topic, know, min(len(gaps), self.MORE), more, gaps) if more else []
+            added = await self.download(extra, out) if extra else []
+            rounds.append(self.round(SearchRound.FINDER, follow, added))
             if not extra:
                 break
-            picked += await self.download(extra, out)
+            picked += added
         folder = ReadingFolder(
             topic=topic,
             papers=tuple(picked),
             threads=self._threads,
             answered=covered,
             progress=tuple(progress),
+            rounds=tuple(rounds),
         )
         folder.save(out)
         return folder
+
+    ASKED: ClassVar[int] = 2  # sources picked for each line a person asked to search for
+
+    async def more(self, topic: str, know: str, asked: Sequence[str], by: str, out: Path) -> ReadingFolder:
+        """One more round for what a person asked at the sources pause (a topic in a few words, or a work's
+        exact title): each line is looked up as a title and searched as a query, the new results picked
+        from for what was asked, downloaded, and the threads checked again. Before 2026-12-17 Claude added
+        such sources by hand during a run (goal 13: a hand step is a missing step)."""
+        folder = ReadingFolder.load(out) or ReadingFolder(topic=topic, papers=())
+        self._threads = self._given or folder.threads
+        for f in folder.papers:  # found before: not offered again
+            self._found[f.paper.id] = f.paper
+        lines = tuple(dict.fromkeys(" ".join(a.split()) for a in asked if a.strip()))
+        follow = FollowUp(queries=lines, known=lines)
+        new = await self.searched(follow)
+        wanted = min(self.MORE, self.ASKED * len(lines))
+        extra = await self.pick(topic, know, wanted, new, asked=lines) if new else []
+        added = await self.download(extra, out) if extra else []
+        picked = (*folder.papers, *added)
+        here = {f.file for f in picked if f.file is not None}
+        covered = tuple(c for c in folder.answered if c.file in here)  # not from a source removed since
+        progress = folder.progress
+        if self._threads and added:
+            checked, _ = await self.check(topic, know, picked, out)
+            covered = self.kept(covered, checked)
+            progress = (*progress, len(covered))
+        updated = folder.model_copy(
+            update={
+                "papers": picked,
+                "threads": self._threads,
+                "answered": covered,
+                "progress": progress,
+                "rounds": (*folder.rounds, self.round(by, follow, added)),
+            }
+        )
+        updated.save(out)
+        return updated
+
+    def kept(
+        self, before: tuple[CoveredThread, ...], checked: tuple[CoveredThread, ...]
+    ) -> tuple[CoveredThread, ...]:
+        """The threads covered at any check, in the plan's order: each one's passage was found in its source
+        by plain code, so a later check that misses it doesn't uncover it."""
+        held = {c.thread: c for c in (*checked, *before)}
+        return tuple(held[t] for t in self._threads if t in held)
+
+    @staticmethod
+    def round(by: str, follow: FollowUp, added: Sequence[Found]) -> SearchRound:
+        return SearchRound(
+            by=by,
+            queries=follow.queries,
+            titles=follow.known,
+            added=tuple(f.file for f in added if f.file is not None),
+        )

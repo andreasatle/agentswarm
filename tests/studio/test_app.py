@@ -105,6 +105,15 @@ class TestStudio:
         page = f.client.get("/runs/sleep-and-memory").text
         assert "the stand-in published" in page and "Nothing left to fix." in page
 
+    def test_the_sources_pause_searches_for_more_and_asks_again(self, tmp_path: Path) -> None:
+        f = Fixture(tmp_path)
+        f.start()
+        page = f.client.get("/runs/sleep-and-memory").text
+        assert 'class="search-more"' in page and 'value="search"' in page
+        page = f.answer("search", own="nap studies\n\nSleep and Memory\n")
+        assert "Approve the sources" in page and "Found for you: nap studies; Sleep and Memory" in page
+        assert f.pipeline.run("sleep-and-memory").searches == 1
+
     def test_a_run_from_the_form_to_the_page(self, tmp_path: Path) -> None:
         f = Fixture(tmp_path)
         assert "Expected cost" in f.client.get("/new").text

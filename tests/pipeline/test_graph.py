@@ -39,6 +39,7 @@ class FakeSources:
     def __init__(self, ledger: Ledger) -> None:
         self._ledger = ledger
         self.calls = 0
+        self.asked: list[tuple[tuple[str, ...], str]] = []
 
     def scope(self, run: DocumentRun, policy: Policy) -> tuple[str, ...]:
         self._ledger.usd += 0.01
@@ -50,6 +51,12 @@ class FakeSources:
         run.sources.mkdir(parents=True, exist_ok=True)
         (run.sources / "a-paper.txt").write_text("A paper.")
         return "1. A paper"
+
+    def more(self, run: DocumentRun, policy: Policy, asked: tuple[str, ...], by: str) -> str:
+        self.asked.append((asked, by))
+        self._ledger.usd += 0.05
+        (run.sources / f"found-{len(self.asked)}.txt").write_text("Another paper.")
+        return f"1. A paper\n2. Found for {by}: {'; '.join(asked)}"
 
 
 class NestedSources(FakeSources):
@@ -158,13 +165,16 @@ class FakeStandIn:
 
     model = "fake:stand-in"
 
-    def __init__(self, script: dict[str, StandInReply]) -> None:
-        self._script = script
+    def __init__(self, script: dict[str, StandInReply | list[StandInReply]]) -> None:
+        self._script = script  # a list: answered in turn, the last one again once they run out
         self.pauses: list[Pause] = []
 
     def answer(self, run: DocumentRun, pause: Pause) -> StandInReply:
         self.pauses.append(pause)
-        return self._script[pause.title]
+        reply = self._script[pause.title]
+        if isinstance(reply, list):
+            return reply.pop(0) if len(reply) > 1 else reply[0]
+        return reply
 
 
 def pipeline(
@@ -191,6 +201,70 @@ def request(budget: float = 3.0, stand_in: bool = False) -> RunRequest:
 
 def approve(reasons: str = "fine", untick: tuple[int, ...] = ()) -> StandInReply:
     return StandInReply(checks=("read it",), choice="yes", untick=untick, reasons=reasons)
+
+
+class TestSearchForMore:
+    """At the sources pause, a person or the stand-in names what is missing; the run searches for it and asks
+    again (2026-12-17: Claude had added such sources by hand)."""
+
+    def test_the_users_searches_are_run_and_the_sources_asked_again(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        sources = FakeSources(ledger)
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, sources)
+        begin(runs, request(), tmp_path)
+        question = runs.waiting("sleep")
+        assert question is not None and Choice.SEARCH in question.choices and question.searches
+        run = runs.answer(
+            "sleep", Answer(choice=Choice.SEARCH, add=("nap  studies", " ", "Sleep and Memory"))
+        )
+        assert sources.asked == [(("nap studies", "Sleep and Memory"), "you")]
+        again = runs.waiting("sleep")
+        assert again is not None and again.title == "Approve the sources"
+        assert "Found for you: nap studies; Sleep and Memory" in again.details
+        assert run.searches == 1 and run.asked == () and "searched for 2 more" in run.notes
+        run = runs.answer("sleep", Answer(choice=Choice.YES))
+        assert run.stage is Stage.PUBLISHING
+
+    def test_a_search_needs_lines_and_approving_takes_none(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger)
+        begin(runs, request(), tmp_path)
+        with pytest.raises(ValueError, match="say what to search for"):
+            runs.check("sleep", Answer(choice=Choice.SEARCH, add=(" ",)))
+        with pytest.raises(ValueError, match="searches go with search"):
+            runs.check("sleep", Answer(choice=Choice.YES, add=("naps",)))
+
+    def test_the_search_waits_for_the_budget_like_any_paid_step(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        sources = FakeSources(ledger)
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, sources)
+        begin(runs, request(budget=0.08), tmp_path)
+        run = runs.answer("sleep", Answer(choice=Choice.SEARCH, add=("naps",)))
+        question = runs.waiting("sleep")
+        assert question is not None and question.title == "The budget would run out"
+        assert run.blocked == "search" and sources.asked == []
+        runs.answer("sleep", Answer(choice=Choice.BUDGET, budget=3.0))
+        assert sources.asked == [(("naps",), "you")]
+
+    def test_the_stand_in_may_search_twice_then_must_decide(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        sources = FakeSources(ledger)
+        search = StandInReply(checks=("read 2 sources",), choice="search", add=("naps",), reasons="a gap")
+        stand_in = FakeStandIn(
+            {
+                "Approve the questions": approve(),
+                "Approve the sources": [search, search, approve()],
+                "Approve publishing": approve(),
+            }
+        )
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, sources, stand_in)
+        run = runs.start(request(stand_in=True), tmp_path)
+        assert run.stage is Stage.PUBLISHED
+        assert sources.asked == [(("naps",), "the stand-in"), (("naps",), "the stand-in")]
+        offered = [[c.name for c in p.choices] for p in stand_in.pauses if p.title == "Approve the sources"]
+        assert offered == [["yes", "search", "stop"], ["yes", "search", "stop"], ["yes", "stop"]]
+        first = next(p for p in stand_in.pauses if p.title == "Approve the sources")
+        assert first.text is not None and "exact title" in first.text
 
 
 class TestStandInRuns:
@@ -335,7 +409,7 @@ class TestDocumentPipeline:
         runs.start(request(), tmp_path)
         run = runs.answer("sleep", Answer(choice=Choice.YES, drop=(1, 2, 3), add=("  Why do  we dream? ",)))
         assert run.questions == ("Why do we dream?",) and "your questions added: 1" in run.notes
-        with pytest.raises(ValueError, match="isn't asking for questions"):
+        with pytest.raises(ValueError, match="searches go with search"):  # at the sources
             runs.answer("sleep", Answer(choice=Choice.YES, add=("Another?",)))
 
     def test_stopping_at_the_questions_spends_nothing_on_the_search(self, tmp_path: Path) -> None:

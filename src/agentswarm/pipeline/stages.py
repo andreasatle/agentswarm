@@ -59,6 +59,10 @@ class Sources(Protocol):
         """Fills run.sources and returns the reading list for the user to approve."""
         ...
 
+    def more(self, run: DocumentRun, policy: Policy, asked: tuple[str, ...], by: str) -> str:
+        """Searches for what was asked at the sources pause, adds what fits, and returns the new list."""
+        ...
+
 
 class Writing(Protocol):
     def write(self, run: DocumentRun, policy: Policy, budget_left: float) -> Written: ...
@@ -181,6 +185,11 @@ class SourceStage:
         if named:
             found = found.model_copy(update={"papers": (*found.papers, *named)})
             found.save(run.sources)
+        return found.render()
+
+    def more(self, run: DocumentRun, policy: Policy, asked: tuple[str, ...], by: str) -> str:
+        request = run.request
+        found = asyncio.run(self.finder(run).more(request.topic, request.reader, asked, by, run.sources))
         return found.render()
 
 
