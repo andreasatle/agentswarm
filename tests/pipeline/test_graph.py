@@ -729,3 +729,45 @@ class TestTheUsersChanges:
         question = runs.waiting("sleep")
         assert run.stage is Stage.PUBLISHING and question is not None and question.items == ()
         assert any(n.startswith("the red team failed") for n in run.notes)
+
+
+class TestEarlierVersion:
+    """The publishing pause after rounds that lowered the support: the best earlier version can be
+    published instead, from the run's history (2026-12-21, the production run the stand-in had to stop)."""
+
+    def lowered(self, tmp_path: Path, ledger: Ledger, shares: list[int]) -> DocumentPipeline:
+        project = FakeProject(ledger, shares=shares)
+        runs = pipeline(project, ledger)
+        begin(runs, request(), tmp_path)
+        (tmp_path / "document.md").write_text("## Batching\n\nThe first version.\n")
+        runs.answer("sleep", Answer(choice=Choice.YES))  # written, reviewed, audited: at the publishing
+        (tmp_path / "document.md").write_text("## Batching\n\nThe second version.\n")
+        runs.answer("sleep", Answer(choice=Choice.REVISE, add=("Shorter, please",)))
+        return runs
+
+    def test_a_worse_latest_version_offers_the_best_earlier_one(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = self.lowered(tmp_path, ledger, shares=[12, 17, 15])
+        run, question = runs.run("sleep"), runs.waiting("sleep")
+        assert question is not None and Choice.EARLIER in question.choices
+        assert "best audit (85%)" in question.details
+        offered = [c.name for c in runs.pause(run.model_copy(update={"revisions": 2}), question).choices]
+        assert offered == ["yes", "earlier", "stop"]  # the stand-in, out of rounds, isn't left only stop
+
+    def test_earlier_publishes_the_version_that_had_the_best_audit(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = self.lowered(tmp_path, ledger, shares=[12, 17, 15])
+        run = runs.answer("sleep", Answer(choice=Choice.EARLIER, by="fake:stand-in", reasons="85% beat 75%"))
+        assert run.stage is Stage.PUBLISHED and run.audits[-1].supported == 17 and run.revisions == 0
+        assert (tmp_path / "document.md").read_text() == "## Batching\n\nThe first version.\n"
+        last = runs.history("sleep")[-2].answer
+        assert last is not None and last.choice is Choice.YES and last.by == "fake:stand-in"
+        assert last.reasons is not None and last.reasons.startswith("published the earlier version")
+
+    def test_a_better_or_equal_latest_version_offers_no_earlier_one(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = self.lowered(tmp_path, ledger, shares=[12, 17, 17])
+        question = runs.waiting("sleep")
+        assert question is not None and Choice.EARLIER not in question.choices
+        with pytest.raises(ValueError, match="can't take earlier"):
+            runs.answer("sleep", Answer(choice=Choice.EARLIER))

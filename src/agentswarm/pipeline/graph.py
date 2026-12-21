@@ -447,8 +447,19 @@ class DocumentPipeline:
                 "your own instructions in one round (about "
                 f"${self.policy(run).estimates.review(run.sections):.2f}), audits again and comes back here. "
                 "An instruction quoting a passage in double quotes, or naming a section's title, is about "
-                "that place; one naming neither is a rule for the whole document.",
-                choices=(Choice.YES, Choice.REVISE, Choice.STOP),
+                "that place; one naming neither is a rule for the whole document."
+                + (
+                    f" earlier publishes the version with the best audit ({self.best_share(run):.0%}) as it "
+                    "was at its pause, from the run's history."
+                    if self.worse(run)
+                    else ""
+                ),
+                choices=(
+                    Choice.YES,
+                    Choice.REVISE,
+                    *((Choice.EARLIER,) if self.worse(run) else ()),
+                    Choice.STOP,
+                ),
                 items=self.items(fixable),
                 instructions=True,
                 criteria=(
@@ -458,7 +469,7 @@ class DocumentPipeline:
                     "never from memory of a paper or of the field.",
                     "When the latest audit is below an earlier one, the last round made the document worse: "
                     "don't publish it as it is; revise, telling the writers to remove or source what that "
-                    "round added without support.",
+                    "round added without support, or, when revise isn't offered, choose earlier.",
                     "Untick a finding no source could fix: the writers may only write what the sources say, "
                     "and saying so is right.",
                     "Choose revise when a real flaw stays ticked or you add an instruction for one; yes when "
@@ -527,6 +538,25 @@ class DocumentPipeline:
                 "(the earlier versions are kept in the run's history)"
             )
         return line + ".\n"
+
+    @staticmethod
+    def shown(run: DocumentRun) -> tuple[AuditResult, ...]:
+        """The audits of the versions that reached the publishing pause: the first audit, before the
+        review, never did when there was a review."""
+        return run.audits[1:] if run.reviews else run.audits
+
+    @classmethod
+    def best_share(cls, run: DocumentRun) -> float:
+        earlier = cls.shown(run)[:-1]
+        return max((a.share for a in earlier), default=0.0)
+
+    @classmethod
+    def worse(cls, run: DocumentRun) -> bool:
+        """Whether an earlier version at this pause had better support than the one here now: then it can be
+        published instead (2026-12-21: the production run's rounds fell 85% → 80% → 75%, revise was no
+        longer offered, and the stand-in could only stop the run, the 85% version unused)."""
+        shown = cls.shown(run)
+        return len(shown) > 1 and shown[-1].share < cls.best_share(run)
 
     @staticmethod
     def written(run: DocumentRun) -> tuple[str, ...]:
@@ -643,6 +673,8 @@ class DocumentPipeline:
         Choice.ACCEPT: "take the failed parts as they are and go on",
         Choice.DROP: "leave the failed parts out and go on",
         Choice.SEARCH: "search for what the added lines name, add the sources that fit, and ask again",
+        Choice.EARLIER: "publish the earlier version with the best audit, as it was at its pause; the run "
+        "ends there and its page is written",
         Choice.REVISE: "one more round: the writers make the ticked findings and the added instructions, "
         "then "
         "the document is audited and checked again and comes back to this question",
@@ -787,6 +819,8 @@ class DocumentPipeline:
 
     def answer(self, name: str, answer: Answer) -> DocumentRun:
         self.check(name, answer)
+        if answer.choice is Choice.EARLIER:
+            return self.publish_earlier(name, answer)
         try:
             with Working(self.run(name).folder):
                 if self.waiting(name) is None:  # a retry of the step that failed
@@ -798,6 +832,32 @@ class DocumentPipeline:
         if answer.by is None:
             self.settle(name)
         return self.run(name)
+
+    def publish_earlier(self, name: str, answer: Answer) -> DocumentRun:
+        """The best earlier version published: the run goes back to that version's publishing pause, as the
+        history's continue does, and yes is answered there, by whoever chose earlier, with their reasons."""
+        best = self.best_publishing(name)
+        self.continue_from(name, best.id, settle=False)
+        reasons = f"published the earlier version ({best.facts}). {answer.reasons or ''}".strip()
+        return self.answer(
+            name, answer.model_copy(update={"choice": Choice.YES, "drop": (), "add": (), "reasons": reasons})
+        )
+
+    def best_publishing(self, name: str) -> Moment:
+        """The publishing pause before this one, on the way here, whose version had the best audit; the
+        earliest of equals."""
+        path = self.timeline(name).path
+        earlier = [
+            m
+            for m in path[:-1]
+            if m.pause and m.kept and m.title == self.PUBLISHING_QUESTION and m.run.audits
+        ]
+        if not earlier:
+            raise ValueError("no earlier version reached the publishing: revise, publish or stop")
+        best = max(earlier, key=lambda m: m.run.audits[-1].share)
+        if path[-1].run.audits and best.run.audits[-1].share <= path[-1].run.audits[-1].share:
+            raise ValueError("no earlier version has better support than this one")
+        return best
 
     # The sources at their pause: removed and put back in the studio, never by hand in the folder (the user,
     # 2026-11-25: "All interactions should be on the studio. I don't want any side-effects by magic")
@@ -907,7 +967,7 @@ class DocumentPipeline:
             raise ValueError("the run is at that moment now")
         return chosen
 
-    def continue_from(self, name: str, moment: str) -> DocumentRun:
+    def continue_from(self, name: str, moment: str, settle: bool = True) -> DocumentRun:
         """The run back at an earlier (or another version's) pause, its files as they were there: a new
         version starts, and the one it leaves is kept, its files saved first."""
         self.check_continue(name, moment)
@@ -919,7 +979,8 @@ class DocumentPipeline:
             config: Any = {"configurable": {"thread_id": name, "checkpoint_id": moment}}
             self._graph.invoke(None, config)  # the pause asks again, as a new checkpoint after it
         self.keep(name)
-        self.settle(name)
+        if settle:
+            self.settle(name)
         return self.run(name)
 
     @staticmethod

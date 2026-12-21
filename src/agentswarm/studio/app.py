@@ -66,6 +66,7 @@ class Studio:
         Choice.DROP: "Leave them out",
         Choice.REVISE: "Make these changes",
         Choice.SEARCH: "Search for more",
+        Choice.EARLIER: "Publish the best earlier version",
         Choice.STOP: "Stop the run",
     }
     STAGES: ClassVar[dict[Stage, str]] = {

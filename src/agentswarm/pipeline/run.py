@@ -62,6 +62,7 @@ class Choice(StrEnum):
     BUDGET = "budget"  # raise the budget (with the new amount) and go on
     REVISE = "revise"  # at the publishing: one round of the ticked findings and the user's instructions
     SEARCH = "search"  # at the sources: search for what the user's lines name, add what fits, ask again
+    EARLIER = "earlier"  # at the publishing: publish the best earlier version, from the run's history
 
 
 class Question(Frozen):

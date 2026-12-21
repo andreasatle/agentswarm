@@ -1221,7 +1221,8 @@ class Found(Frozen):
 
 
 class SourceExcerpt(Frozen):
-    """A downloaded source as the coverage check reads it: its start, then its passages on the open threads."""
+    """A downloaded source as the coverage check reads it: its start, then its passages on the open
+    threads."""
 
     file: str
     title: str
