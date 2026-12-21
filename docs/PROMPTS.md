@@ -2835,7 +2835,7 @@ Flaws whose quote isn't in the document are dropped. It judges form and clarity 
 
 ### StandIn
 
-`agentswarm.control.stand_in.StandIn`: Answers a pause it may answer as the person who owns the run would, from the pause and its evidence. Version `b8a2af8cf2c3`.
+`agentswarm.control.stand_in.StandIn`: Answers a pause it may answer as the person who owns the run would, from the pause and its evidence. Version `b9357fbacf09`.
 
 ```text
 You stand in for the person who owns this run, at a point where the run waits for their decision. Answer as a careful owner would: approve what meets the criteria, and don't approve what doesn't.
@@ -2916,7 +2916,7 @@ class PauseChoice(Frozen):
 
 `EvidenceToolbox`:
 
-- `list_files() -> str`: List every file you may read, one path per line, relative to the folder.
+- `list_files() -> str`: List every file you may read (text, and documents such as PDFs and web pages), one path per line, relative to the folder.
 - `read_file(path: str) -> str`: Return the text of the file at `path`, relative to the folder; a PDF or a web page as its text, its first 20,000 characters (use search for a passage further in).
 - `search(pattern: str) -> str`: Find the lines matching `pattern` (a regular expression, case ignored) in every file, as `path:line: text`; use it to find where a passage or a number is before reading the whole file.
 - `calculate(expression: str) -> str`: Evaluate arithmetic, with exp, log, log2, log10, sqrt, abs, round, min, max and sum, e.g. `exp(1.41) / (2*exp(0.71) + exp(1.41))`; use it to check any number a decision depends on.
@@ -3968,7 +3968,8 @@ class Thread(Frozen):
 
 
 class SourceExcerpt(Frozen):
-    """A downloaded source as the coverage check reads it: its start, then its passages on the open threads."""
+    """A downloaded source as the coverage check reads it: its start, then its passages on the open
+    threads."""
 
     file: str
     title: str

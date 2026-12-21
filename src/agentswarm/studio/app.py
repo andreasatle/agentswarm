@@ -133,6 +133,7 @@ class Studio:
         app.add_api_route("/runs/{name}/document", self.document, methods=["GET"], **page)
         app.add_api_route("/runs/{name}/moments/{moment}/document", self.earlier, methods=["GET"], **page)
         app.add_api_route("/runs/{name}/moments/{moment}/continue", self.resume, methods=["POST"], **page)
+        app.add_api_route("/runs/{name}/stand-in", self.hand_over, methods=["POST"], **page)
         app.add_api_route("/board", self.board, methods=["GET"], **page)
         app.add_api_route("/api/projects", self.projects, methods=["GET"], response_model=None)
         app.add_api_route("/api/projects/{project}/state", self.state, methods=["GET"], response_model=None)
@@ -359,6 +360,22 @@ class Studio:
             chosen = self._pipeline.check_continue(name, moment)
             self._worker.submit(name, "going back", lambda: self._pipeline.continue_from(name, moment))
             self._notices[name] = f"continued from “{chosen.title}”: a new version starts here"
+        except ValueError as error:
+            self._notices[name] = self.problem(error)
+        return RedirectResponse(f"/runs/{name}", status_code=303)
+
+    def hand_over(self, name: str) -> Response:
+        """The waiting pause handed back to the stand-in, for a run started with it: a pause it left to the
+        user, or one it was answering when the studio stopped (twice on 2026-12-21: a restart of the Mac's
+        session and a studio restarted to load a fix each left a publishing pause waiting)."""
+        try:
+            if self._worker.busy(name) is not None:
+                raise ValueError(f"{name} is working now")
+            question = self._pipeline.waiting(name)
+            if question is None or not question.delegable or not self._pipeline.run(name).request.stand_in:
+                raise ValueError("this pause is yours: the stand-in may not answer it")
+            self._worker.submit(name, "the stand-in answering", lambda: self._pipeline.settle(name))
+            self._notices[name] = "the stand-in is answering"
         except ValueError as error:
             self._notices[name] = self.problem(error)
         return RedirectResponse(f"/runs/{name}", status_code=303)

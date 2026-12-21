@@ -64,6 +64,18 @@ class TestEvidenceToolbox:
         assert tools.read_file("../secret.txt").startswith("error:")
         assert tools.calculate("exp(").startswith("error:")
 
+    def test_it_skips_the_history_and_files_that_are_not_documents(self, tmp_path: Path) -> None:
+        (tmp_path / "history" / "m1").mkdir(parents=True)
+        (tmp_path / "history" / "m1" / "document.md").write_text("an earlier version")
+        (tmp_path / "board").mkdir()
+        (tmp_path / "board" / "blackboard.sqlite").write_bytes(b"SQLite format 3\x00")
+        (tmp_path / "document.md").write_text("the version now")
+        tools = EvidenceToolbox(tmp_path)
+        assert tools.list_files() == "document.md"
+        assert tools.search("version") == "document.md:1: the version now"
+        assert tools.read_file("board/blackboard.sqlite").startswith("error:")
+        assert tools.read_file("history/m1/document.md").startswith("error:")
+
 
 class TestStandIn:
     def test_a_pause_not_handed_over_is_never_answered(self, tmp_path: Path) -> None:

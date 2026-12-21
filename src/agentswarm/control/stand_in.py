@@ -151,6 +151,10 @@ class EvidenceToolbox:
     HITS = 40  # lines a search returns
     TOOLS: ClassVar[tuple[str, ...]] = ("list_files", "read_file", "search", "calculate")
     PLAIN: ClassVar[tuple[str, ...]] = (".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".py", ".toml")
+    CONVERTED: ClassVar[tuple[str, ...]] = (".pdf", ".html", ".htm", ".docx", ".odt", ".rtf", ".epub")
+    # earlier versions' copies of the run's files: a search read them all, and gave pandoc the boards'
+    # databases to convert, a minute each (ai-in-production, 2026-12-21: the stand-in never answered)
+    SKIPPED: ClassVar[tuple[str, ...]] = ("history",)
 
     def __init__(self, folder: Path, converter: Converter | None = None) -> None:
         self._folder = folder
@@ -165,18 +169,26 @@ class EvidenceToolbox:
         return sorted(
             str(p.relative_to(self._folder))
             for p in self._folder.rglob("*")
-            if p.is_file() and ".git" not in p.parts and not p.name.startswith(".")
+            if p.is_file()
+            and ".git" not in p.parts
+            and not p.name.startswith(".")
+            and p.relative_to(self._folder).parts[0] not in self.SKIPPED
+            and p.suffix.lower() in self.PLAIN + self.CONVERTED
         )
 
     def list_files(self) -> str:
-        """List every file you may read, one path per line, relative to the folder."""
+        """List every file you may read (text, and documents such as PDFs and web pages), one path per line,
+        relative to the folder."""
         return "\n".join(self.paths())
 
     def read_file(self, path: str) -> str:
         """Return the text of the file at `path`, relative to the folder; a PDF or a web page as its text, its
         first 20,000 characters (use search for a passage further in)."""
+        suffix = Path(path).suffix.lower()
+        if suffix not in self.PLAIN + self.CONVERTED or Path(path).parts[:1] == self.SKIPPED[:1]:
+            return f"error: {path} is not a document you may read"
         try:
-            if self._converter is not None and Path(path).suffix.lower() not in self.PLAIN:
+            if self._converter is not None and suffix in self.CONVERTED:
                 return self._converter.read(self._files.path(path))[: self.SOURCE_LIMIT]
             return self._files.read(path, self.READ_LIMIT)
         except (OSError, UnicodeDecodeError, UnsafePath, RuntimeError) as error:

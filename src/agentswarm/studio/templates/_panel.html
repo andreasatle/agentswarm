@@ -28,7 +28,7 @@
         <a href="/board#{{ board.project }}">Watch the board</a></p>
       {% endif %}
     </section>
-    {% elif error %}
+    {% elif error and not (view and view.question) %}
     <section class="card now error">
       <h2>Stopped by an error</h2>
       <pre class="error-text">{{ error[:1200] }}</pre>
@@ -41,6 +41,10 @@
     <section class="card now waiting">
       <p class="eyebrow">Waiting for you</p>
       <h2>{{ view.question.title }}</h2>
+      {% if error %}<p class="notice" role="status">{{ error[:600] }}</p>{% endif %}
+      {% if view.question.delegable and view.run.request.stand_in %}
+      <form method="post" action="/runs/{{ name }}/stand-in" class="inline"><button class="button small">Let the stand-in answer</button></form>
+      {% endif %}
       {% if view.question.instructions %}
       <p><a href="/runs/{{ name }}/document">Read the document</a>, then publish it, or ask for changes.</p>
       <div class="prose">{{ view.question.details|prose }}</div>

@@ -105,6 +105,19 @@ class TestStudio:
         page = f.client.get("/runs/sleep-and-memory").text
         assert "the stand-in published" in page and "Nothing left to fix." in page
 
+    def test_a_pause_the_stand_in_left_can_be_handed_back_to_it(self, tmp_path: Path) -> None:
+        yes = StandInReply(checks=("read the document",), choice="yes", reasons="Nothing left to fix.")
+        wrong = StandInReply(checks=("read it",), choice="maybe", reasons="Unsure.")
+        stand_in = FakeStandIn(
+            {"Approve the questions": yes, "Approve the sources": yes, "Approve publishing": [wrong, yes]}
+        )
+        f = Fixture(tmp_path, stand_in=stand_in)
+        f.start(questions=False, stand_in="on")
+        page = f.client.get("/runs/sleep-and-memory").text
+        assert "Approve publishing" in page and "Let the stand-in answer" in page
+        f.client.post("/runs/sleep-and-memory/stand-in")
+        assert f.pipeline.run("sleep-and-memory").stage is Stage.PUBLISHED
+
     def test_the_sources_pause_searches_for_more_and_asks_again(self, tmp_path: Path) -> None:
         f = Fixture(tmp_path)
         f.start()
