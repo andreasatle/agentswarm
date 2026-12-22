@@ -358,6 +358,27 @@ class TestStandInRuns:
             'published with this left to fix: B: Partly. ("A claim.")'
         ]
 
+    def test_a_document_with_low_support_is_finished_only_by_the_user(self, tmp_path: Path) -> None:
+        revise = StandInReply(checks=("read it",), choice="revise", add=("Shorter.",), reasons="long")
+        for script, rounds, asked, why in (
+            ([approve("good enough")], 0, 1, "would have answered yes: good enough"),
+            ([revise], 2, 2, "no round of changes left"),
+        ):
+            ledger, folder = Ledger(), tmp_path / str(rounds)
+            answers: dict[str, StandInReply | list[StandInReply]] = {
+                "Approve the questions": approve(),
+                "Approve the sources": approve(),
+                "Approve publishing": script,
+            }
+            stand_in = FakeStandIn(answers)
+            project = FakeProject(ledger, shares=[12, 14, 14, 14])  # 70% at every publishing pause
+            runs = pipeline(project, ledger, stand_in=stand_in)
+            with pytest.raises(StandInLeft, match=why):
+                runs.start(request(budget=9, stand_in=True), folder)
+            run = runs.run("sleep")
+            assert run.revisions == rounds and runs.waiting("sleep") is not None
+            assert [p.title for p in stand_in.pauses].count("Approve publishing") == asked
+
     def lacking(self, tmp_path: Path, stand_in: FakeStandIn) -> tuple[DocumentPipeline, Answer]:
         """A run at its publishing pause with two statements short of support, and a yes unticking one."""
         ledger = Ledger()

@@ -686,6 +686,10 @@ class DocumentPipeline:
     # and while the last audit names statements short of support, which the writers can fix: the production
     # run stopped after two rounds with three such statements named and no way to have them fixed (2026-12-21)
     STAND_IN_ROUNDS_NAMED: ClassVar[int] = 4
+    # the support below which finishing is the user's decision: with four rounds allowed and minor flaws no
+    # longer a stop, it published the regulation run at 66%, where the chapters before it ended at 80-85%
+    # (2026-12-22)
+    STAND_IN_SUPPORT: ClassVar[float] = 0.75
     LAST_ROUND: ClassVar[str] = (
         "No round of changes is left, and this replaces what is said above about revising. Choose yes when "
         "every real flaw still in the document is minor: name each in your reasons, and untick only the "
@@ -720,8 +724,12 @@ class DocumentPipeline:
             run = self.run(name)
             if not run.request.stand_in:
                 return
+            pause = self.pause(run, question)
+            low = question.title == self.PUBLISHING_QUESTION and self.low(run)
+            if low and Choice.REVISE.value not in [c.name for c in pause.choices]:
+                raise StandInLeft(f"{low}, and it has no round of changes left")  # no need to ask it
             try:
-                reply = stand_in.answer(run, self.pause(run, question))
+                reply = stand_in.answer(run, pause)
                 answer = Answer(
                     choice=Choice(reply.choice),
                     drop=reply.untick,
@@ -733,7 +741,19 @@ class DocumentPipeline:
                 self.check(name, answer)
             except (ValueError, WorkerError) as error:
                 raise StandInLeft(f"the stand-in left “{question.title}” to you: {error}") from error
+            if low and answer.choice is not Choice.REVISE:
+                raise StandInLeft(f"{low}. It would have answered {answer.choice}: {answer.reasons}")
             self.answer(name, answer)
+
+    @classmethod
+    def low(cls, run: DocumentRun) -> str | None:
+        """Why finishing this document is the user's decision, when its citations' support is that low."""
+        if not run.audits or run.audits[-1].share >= cls.STAND_IN_SUPPORT:
+            return None
+        return (
+            f"the stand-in left “{cls.PUBLISHING_QUESTION}” to you: {run.audits[-1].share:.0%} of the cited "
+            f"statements are fully supported, below the {cls.STAND_IN_SUPPORT:.0%} it may finish at"
+        )
 
     def pause(self, run: DocumentRun, question: Question) -> Pause:
         """The question as the stand-in is given it: rounds of changes stop being offered after a few."""
