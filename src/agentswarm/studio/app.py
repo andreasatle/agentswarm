@@ -531,8 +531,8 @@ class Studio:
     def status(view: RunView | None, busy: str | None, error: str | None) -> str:
         if busy is not None:
             return "working"
-        if error is not None:
-            return "error"
+        if error is not None and (view is None or view.question is None):
+            return "error"  # one that left a question open, as the stand-in's does, only waits for the user
         if view is None:
             return "working"
         if view.question is not None:

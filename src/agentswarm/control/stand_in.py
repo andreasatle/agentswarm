@@ -22,7 +22,7 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentswarm.llm.workers import Worker
+from agentswarm.llm.workers import CutOff, InvalidAnswer, Worker
 from agentswarm.workspace.files import ConfinedFiles, UnsafePath
 
 
@@ -250,9 +250,11 @@ class StandIn:
         if not pause.delegable:
             raise NotForTheStandIn(f"{pause.title!r} is for a person to answer")
         request = StandInRequest(goal=goal, pause=pause)
-        reply = await self._worker.run(
-            self.INSTRUCTIONS, request, StandInReply, EvidenceToolbox(folder, converter)
-        )
+        toolbox = EvidenceToolbox(folder, converter)
+        try:
+            reply = await self._worker.run(self.INSTRUCTIONS, request, StandInReply, toolbox)
+        except (CutOff, InvalidAnswer):  # broken JSON, by chance or length: asked once more, then a person
+            reply = await self._worker.run(self.INSTRUCTIONS, request, StandInReply, toolbox)
         self.check(pause, reply)
         return reply
 

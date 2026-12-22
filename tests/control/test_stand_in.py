@@ -12,7 +12,7 @@ from agentswarm.control.stand_in import (
     StandIn,
     StandInReply,
 )
-from agentswarm.llm.workers import FakeWorker, Toolbox
+from agentswarm.llm.workers import CutOff, FakeWorker, Toolbox
 
 
 def pause(delegable: bool = True, items: tuple[str, ...] = (), text: str | None = None) -> Pause:
@@ -91,6 +91,15 @@ class TestStandIn:
 
         answered = asyncio.run(StandIn(FakeWorker([step])).answer("a goal", pause(items=("a",)), tmp_path))
         assert answered.choice == "yes" and answered.untick == (1,) and answered.checks
+
+    def test_an_answer_that_breaks_off_is_asked_for_once_more(self, tmp_path: Path) -> None:
+        def broken(_: Toolbox | None) -> StandInReply:
+            raise CutOff("Unterminated string")
+
+        worker = FakeWorker([broken, lambda _: reply()])
+        assert asyncio.run(StandIn(worker).answer("g", pause(), tmp_path)).choice == "yes"
+        with pytest.raises(CutOff):
+            asyncio.run(StandIn(FakeWorker([broken, broken])).answer("g", pause(), tmp_path))
 
     def test_a_reply_that_doesnt_fit_the_pause_is_refused(self, tmp_path: Path) -> None:
         for wrong, why in (

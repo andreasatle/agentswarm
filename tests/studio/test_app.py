@@ -13,7 +13,7 @@ from agentswarm.evaluation.redteam import Finding, FlawKind
 from agentswarm.monitor.boards import Watched
 from agentswarm.pipeline.graph import DocumentPipeline
 from agentswarm.pipeline.policy import Policy
-from agentswarm.pipeline.run import DocumentRun, Stage
+from agentswarm.pipeline.run import Choice, DocumentRun, Question, RunRequest, RunView, Stage
 from agentswarm.pipeline.stages import Stages
 from agentswarm.studio.app import Studio
 from agentswarm.studio.worker import ThreadWorker
@@ -360,6 +360,16 @@ class TestStudio:
         )
         assert [r["project"] for r in f.client.get("/api/projects").json()] == ["doc-x"]
         assert run.stage is Stage.SOURCES
+
+
+class TestRunStatus:
+    def test_a_pause_the_stand_in_left_waits_and_is_no_error(self, tmp_path: Path) -> None:
+        request = RunRequest(name="r", topic="t", reader="a reader", budget=1.0)
+        run = DocumentRun(request=request, folder=tmp_path)
+        question = Question(title="Approve publishing", details="d", choices=(Choice.YES,))
+        waiting = RunView(run=run, spent=0.0, question=question)
+        assert Studio.status(waiting, None, "StandInLeft: cut off") == "waiting"
+        assert Studio.status(waiting.model_copy(update={"question": None}), None, "boom") == "error"
 
 
 class TestThreadWorker:
