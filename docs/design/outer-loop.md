@@ -92,3 +92,7 @@ The regulation run (ai-regulation) audited 60%, a $3 review later 60% again. Rea
 ### A minimum for finishing without the user (2026-12-22)
 
 The regulation run used its four rounds and the stand-in published it at 66%, a false statement among what it couldn't see (its source had lost the dates), where the three chapters before ended at 80-85%. Below 75% estimated support, finishing is now the user's decision: the stand-in may still ask for changes, but a yes, stop or earlier from it leaves the pause to the user with its reasons, and when it has no round left it isn't asked at all.
+
+### An answer the run refuses is asked for again (2026-12-22)
+
+At the second regulation run's sources pause the stand-in chose search and left out what to search for, and the run waited for the user. A refused answer is now asked for once more, with the reason it was refused, before the pause is left to the user. In the same run the product liability page came back without its dates twice more: they are lost when its address carries the search's query ("?fromSummary=09"), so a page with holes is also taken from its address without the query, kept when the text is of a similar length.

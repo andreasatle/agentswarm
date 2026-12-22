@@ -723,8 +723,19 @@ class TavilySearch(Fetching):
         if not text:
             raise OSError(f"no text could be taken from {paper.page}")
         if Holes.count(text):  # extracted again, it may be whole; what is still missing is marked as missing
-            text = Holes.marked(min(text, self.extract(paper.page) or text, key=Holes.count))
+            text = Holes.marked(min((text, *self.again(paper.page, len(text))), key=Holes.count))
         path.write_text(f"{paper.title}\n{paper.page}\n\n{text.strip()}\n")
+
+    SAME: ClassVar[float] = (
+        0.5  # of the first copy's length: a much shorter text is another page, or an error
+    )
+
+    def again(self, page: str, length: int) -> list[str]:
+        """The page's text once more, and from its address without the query, which can be what loses words:
+        EUR-Lex gave the directive's dates without "?fromSummary=09" and never with it (2026-12-22)."""
+        plain = urllib.parse.urlunsplit(urllib.parse.urlsplit(page)._replace(query=""))
+        texts = [self.extract(address) or "" for address in dict.fromkeys((page, plain))]
+        return [t for t in texts if self.SAME * length <= len(t) <= length / self.SAME]
 
     def extract(self, page: str) -> str | None:
         extracted = TavilyExtracted.model_validate_json(self.post("/extract", TavilyExtract(urls=[page])))

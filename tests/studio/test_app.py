@@ -109,7 +109,11 @@ class TestStudio:
         yes = StandInReply(checks=("read the document",), choice="yes", reasons="Nothing left to fix.")
         wrong = StandInReply(checks=("read it",), choice="maybe", reasons="Unsure.")
         stand_in = FakeStandIn(
-            {"Approve the questions": yes, "Approve the sources": yes, "Approve publishing": [wrong, yes]}
+            {
+                "Approve the questions": yes,
+                "Approve the sources": yes,
+                "Approve publishing": [wrong, wrong, yes],
+            }
         )
         f = Fixture(tmp_path, stand_in=stand_in)
         f.start(questions=False, stand_in="on")

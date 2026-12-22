@@ -46,7 +46,7 @@ from agentswarm.pipeline.run import (
     Stage,
     Working,
 )
-from agentswarm.pipeline.stages import Stages, StandInLeft
+from agentswarm.pipeline.stages import Stages, StandInLeft, StandIns
 from agentswarm.teams.revisions import UserRevisions
 
 type Update = dict[str, Any]
@@ -729,21 +729,33 @@ class DocumentPipeline:
             if low and Choice.REVISE.value not in [c.name for c in pause.choices]:
                 raise StandInLeft(f"{low}, and it has no round of changes left")  # no need to ask it
             try:
-                reply = stand_in.answer(run, pause)
-                answer = Answer(
-                    choice=Choice(reply.choice),
-                    drop=reply.untick,
-                    add=reply.add,
-                    by=stand_in.model,
-                    checks=reply.checks,
-                    reasons=reply.reasons,
-                )
-                self.check(name, answer)
+                try:
+                    answer = self.replied(name, stand_in, run, pause)
+                except (
+                    ValueError
+                ) as refused:  # told why, and asked once more: a search without its words left
+                    # a run waiting overnight for a line the stand-in could have written (2026-12-22)
+                    told = f"{pause.details}\n\nYour last answer here was refused: {refused}. Answer again."
+                    answer = self.replied(name, stand_in, run, pause.model_copy(update={"details": told}))
             except (ValueError, WorkerError) as error:
                 raise StandInLeft(f"the stand-in left “{question.title}” to you: {error}") from error
             if low and answer.choice is not Choice.REVISE:
                 raise StandInLeft(f"{low}. It would have answered {answer.choice}: {answer.reasons}")
             self.answer(name, answer)
+
+    def replied(self, name: str, stand_in: StandIns, run: DocumentRun, pause: Pause) -> Answer:
+        """The stand-in's answer; raises ValueError, saying why, when the run can't take it."""
+        reply = stand_in.answer(run, pause)
+        answer = Answer(
+            choice=Choice(reply.choice),
+            drop=reply.untick,
+            add=reply.add,
+            by=stand_in.model,
+            checks=reply.checks,
+            reasons=reply.reasons,
+        )
+        self.check(name, answer)
+        return answer
 
     @classmethod
     def low(cls, run: DocumentRun) -> str | None:
@@ -771,7 +783,7 @@ class DocumentPipeline:
             "instructions for the writers, one change a line: quote a passage in double quotes or name a "
             "section's title to place it"
             if question.instructions
-            else "searches, one a line, with search: a few keywords, or a work's exact title"
+            else "with search, at least one line: each a search, a few keywords or a work's exact title"
             if question.searches and Choice.SEARCH in offered
             else "questions of your own, one a line"
             if question.items

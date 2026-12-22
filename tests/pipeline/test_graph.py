@@ -330,6 +330,21 @@ class TestStandInRuns:
         question = runs.waiting("sleep")
         assert question is not None and question.title == "Approve the questions"
 
+    def test_an_answer_the_run_refuses_is_asked_for_once_more_with_the_reason(self, tmp_path: Path) -> None:
+        wordless = StandInReply(checks=("read it",), choice="search", reasons="a gap")
+        stand_in = FakeStandIn(
+            {
+                "Approve the questions": approve(),
+                "Approve the sources": [wordless, approve()],
+                "Approve publishing": approve(),
+            }
+        )
+        ledger = Ledger()
+        runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger, stand_in=stand_in)
+        assert runs.start(request(stand_in=True), tmp_path).stage is Stage.PUBLISHED
+        first, second = (p for p in stand_in.pauses if p.title == "Approve the sources")
+        assert "refused" not in first.details and "refused: say what to search for" in second.details
+
     def test_after_two_rounds_of_changes_it_is_no_longer_offered_another(self, tmp_path: Path) -> None:
         ledger = Ledger()
         runs = pipeline(FakeProject(ledger, shares=[19, 19]), ledger)

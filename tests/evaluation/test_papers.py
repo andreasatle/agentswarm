@@ -729,18 +729,22 @@ class TestTavilySearch:
         class Twice(Answering):
             def __init__(self, first: str, second: str) -> None:
                 super().__init__({})
-                self._texts = [text(first), text(second)]
+                self._texts = [text(first), text(first), text(second)]
 
             def post(self, path: str, body: BaseModel) -> bytes:
+                self.asked.append((path, body))
                 return self._texts.pop(0)
 
         page = Answering({"/search": self.RESULTS}).search("q", 1)[0]
+        page = page.model_copy(update={"page": "https://e.eu/a?from=09"})
         lost, whole = "It applies as of . Set into law by , too.", "It applies as of 9 December 2026."
         for second, kept in (
             (whole, whole),
             (lost, f"as of {Holes.MARK}. Set into law by {Holes.MARK}, too."),
         ):
-            Twice(lost, second).download(page, tmp_path / "p.txt")
+            search = Twice(lost, second)
+            search.download(page, tmp_path / "p.txt")
+            assert search.asked[-1][1].model_dump()["urls"] == ["https://e.eu/a"]  # without its query
             assert kept in (tmp_path / "p.txt").read_text()
         assert Holes.count("a mind of . . . its own, up by .38 points") == 0  # an ellipsis, a decimal
 
