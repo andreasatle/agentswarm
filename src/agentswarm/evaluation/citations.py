@@ -10,7 +10,7 @@ result is a count anyone can check: supported, partly, not supported, and whethe
 import math
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Self
@@ -18,6 +18,7 @@ from typing import ClassVar, Self
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentswarm.llm.workers import Prefixed, Worker, WorkerError
+from agentswarm.retrieval.passages import Chunker
 
 
 class Frozen(BaseModel):
@@ -45,7 +46,50 @@ class CitationRequest(Frozen, Prefixed):
     PREFIX: ClassVar[int] = 1
 
     sources: tuple[CitedSource, ...]
+    # passages of the same documents outside the cited parts, where the statement names no page
+    elsewhere: tuple[CitedSource, ...] = ()
     statement: str
+
+
+class Elsewhere:
+    """The rest of a long document a statement cites. It is cut into parts for the writers and cited by part,
+    but the reader sees one reference for all of it, so what another part says supports the statement too
+    (ai-regulation, 2026-12-22: the AI Act in 24 parts, its definition of "intended purpose" judged absent
+    because it ended the part before the cited one). Plain code picks the passages sharing the statement's
+    rarest words; a statement that names a page is held to that page."""
+
+    PART: ClassVar[re.Pattern[str]] = re.compile(r"-(?:p\d{3}|\d{2,3})$")
+    WORD: ClassVar[re.Pattern[str]] = re.compile(r"[^\W_]{2,}|\d")
+    K: ClassVar[int] = 5  # passages of about 1,200 characters for each cited document
+
+    @classmethod
+    def words(cls, text: str) -> set[str]:
+        return set(cls.WORD.findall(text.lower()))
+
+    @classmethod
+    def passages(cls, statement: str, sources: Mapping[str, str]) -> tuple[CitedSource, ...]:
+        """From `sources` (every part's text by its name), for a statement as the document has it."""
+        matches = list(CitationAudit.CITATION.finditer(statement))
+        cited = {m.group(1) for m in matches}
+        documents = dict.fromkeys(cls.PART.sub("", m.group(1)) for m in matches if not m.group(2))
+        wanted = cls.words(CitationAudit.CITATION.sub(" ", statement))
+        found: list[CitedSource] = []
+        for document in documents:
+            others = [
+                n
+                for n in sources
+                if n not in cited and cls.PART.search(n) and cls.PART.sub("", n) == document
+            ]
+            pieces = [p for n in sorted(others) for p in Chunker().passages(n, sources[n])]
+            held = [wanted & cls.words(p.text) for p in pieces]
+            rare = {w: math.log(1 + len(pieces) / n) for w in wanted if (n := sum(w in h for h in held))}
+            ranked = sorted(range(len(pieces)), key=lambda i: -sum(rare[w] for w in held[i]))
+            found += [
+                CitedSource(name=pieces[i].source, page=pieces[i].page, text=pieces[i].text)
+                for i in ranked[: cls.K]
+                if held[i]
+            ]
+        return tuple(found)
 
 
 class CitationAnswer(Frozen):
@@ -158,6 +202,8 @@ class CitationAudit:
 You check one statement of a document against the source text it cites. Decide from the source alone
 whether it supports the statement: supported (it says this), partly (it says some of it, or something
 weaker or narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise).
+`elsewhere`, when given, holds passages
+from other parts of the same documents: what they say counts as what the source says.
 Where the statement names a page, also say whether that page holds the support. Quote the source briefly
 in your reason."""
 
@@ -210,8 +256,13 @@ in your reason."""
 
     async def audit(self, statements: Sequence[tuple[str, str]]) -> list[Audited]:
         results: list[Audited] = []
+        parts = {p.stem: p.read_text() for p in sorted((self._level / "sources").glob("*.md"))}
         for file, statement in statements:
-            request = CitationRequest(statement=statement, sources=self.sources(statement))
+            request = CitationRequest(
+                statement=statement,
+                sources=self.sources(statement),
+                elsewhere=Elsewhere.passages(statement, parts),
+            )
             try:
                 answer = await self._worker.run(self.INSTRUCTIONS, request, CitationAnswer)
             except WorkerError as error:

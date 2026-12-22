@@ -3176,24 +3176,28 @@ class Finding(Frozen):
 
 ### CitationAudit
 
-`agentswarm.evaluation.citations.CitationAudit` Version `003dfdc16ad3`.
+`agentswarm.evaluation.citations.CitationAudit` Version `f8b37a2695fb`.
 
 ```text
 You check one statement of a document against the source text it cites. Decide from the source alone
 whether it supports the statement: supported (it says this), partly (it says some of it, or something
 weaker or narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise).
+`elsewhere`, when given, holds passages
+from other parts of the same documents: what they say counts as what the source says.
 Where the statement names a page, also say whether that page holds the support. Quote the source briefly
 in your reason.
 ```
 
 ### Referee
 
-`agentswarm.teams.referee.Referee` Version `003dfdc16ad3`.
+`agentswarm.teams.referee.Referee` Version `f8b37a2695fb`.
 
 ```text
 You check one statement of a document against the source text it cites. Decide from the source alone
 whether it supports the statement: supported (it says this), partly (it says some of it, or something
 weaker or narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise).
+`elsewhere`, when given, holds passages
+from other parts of the same documents: what they say counts as what the source says.
 Where the statement names a page, also say whether that page holds the support. Quote the source briefly
 in your reason.
 ```
@@ -3210,6 +3214,7 @@ in your reason.
       "text": "[page 4]\nThe loss is the average L2 distance ..."
     }
   ],
+  "elsewhere": [],
   "statement": "I-JEPA predicts target-block representations with an L2 loss [@ijepa-p003, page 4]."
 }
 </data>
@@ -3225,6 +3230,8 @@ class CitationRequest(Frozen, Prefixed):
     PREFIX: ClassVar[int] = 1
 
     sources: tuple[CitedSource, ...]
+    # passages of the same documents outside the cited parts, where the statement names no page
+    elsewhere: tuple[CitedSource, ...] = ()
     statement: str
 
 
@@ -3308,13 +3315,14 @@ class CitationAnswer(Frozen):
 
 ### ClaimChecker
 
-`agentswarm.teams.claims.ClaimChecker` Version `05f38410a3fb`.
+`agentswarm.teams.claims.ClaimChecker` Version `fbf85b3143cc`.
 
 ```text
 You check one statement of a document against the source text it cites. Decide from that text alone whether
 it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
 narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). The text may be
-the passages of a source found most relevant to the statement rather than the whole source. Quote the words
+the passages of a source found most relevant to the statement rather than the whole source; `elsewhere`, when
+given, holds passages from other parts of the same documents, and what they say counts too. Quote the words
 that settle it exactly as they appear.
 ```
 
@@ -3330,6 +3338,7 @@ that settle it exactly as they appear.
       "text": "[page 4]\nThe loss is the average L2 distance ..."
     }
   ],
+  "elsewhere": [],
   "statement": "I-JEPA predicts target-block representations with an L2 loss [@ijepa-p003, page 4]."
 }
 </data>
@@ -3345,6 +3354,8 @@ class CitationRequest(Frozen, Prefixed):
     PREFIX: ClassVar[int] = 1
 
     sources: tuple[CitedSource, ...]
+    # passages of the same documents outside the cited parts, where the statement names no page
+    elsewhere: tuple[CitedSource, ...] = ()
     statement: str
 
 
@@ -3425,7 +3436,7 @@ class ClaimVerdict(Frozen):
 
 `agentswarm.evaluation.papers.PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `1c2cc22416bd`.
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `1c2cc22416bd`.
 
 ```text
 You plan a search for the sources of a tutorial or guide on the topic given, for the reader described. First
@@ -3534,7 +3545,7 @@ class SearchQueries(Frozen):
 
 `PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on).
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on).
 
 ## Paper finder: picks the papers a tutorial is written from, among the candidates found
 
@@ -3542,7 +3553,7 @@ Then, when the plan listed threads, the search goes on until they are covered (2
 
 `agentswarm.evaluation.papers.PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `93a85923ccc4`.
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `93a85923ccc4`.
 
 ```text
 You choose the papers a tutorial on the topic will be written from, for the reader described, from the
@@ -3899,7 +3910,7 @@ class PickedPaper(Frozen):
 
 `PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on).
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on).
 
 ## Paper finder: the threads the downloaded sources answer, quoted; queries for the rest
 
@@ -3907,7 +3918,7 @@ Then, when the plan listed threads, the search goes on until they are covered (2
 
 `agentswarm.evaluation.papers.PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `494d3f7d462d`.
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `494d3f7d462d`.
 
 ```text
 You check which of the threads a document must cover are answered by the sources found so far, for the reader
@@ -4081,7 +4092,7 @@ class ThreadAnswer(Frozen):
 
 `PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on).
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on).
 
 ## Briefer: drafts a document's brief and outline from the goal and the sources
 

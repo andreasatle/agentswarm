@@ -15,7 +15,13 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentswarm.evaluation.citations import CitationAudit, CitationRequest, CitedSource, Support
+from agentswarm.evaluation.citations import (
+    CitationAudit,
+    CitationRequest,
+    CitedSource,
+    Elsewhere,
+    Support,
+)
 from agentswarm.llm.workers import Worker, WorkerError
 from agentswarm.retrieval.passages import PassageIndex
 from agentswarm.teams.referee import Referee
@@ -130,7 +136,8 @@ class ClaimChecker:
 You check one statement of a document against the source text it cites. Decide from that text alone whether
 it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
 narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). The text may be
-the passages of a source found most relevant to the statement rather than the whole source. Quote the words
+the passages of a source found most relevant to the statement rather than the whole source; `elsewhere`, when
+given, holds passages from other parts of the same documents, and what they say counts too. Quote the words
 that settle it exactly as they appear."""
 
     CONCURRENCY: ClassVar[int] = 4  # checks in flight at once
@@ -172,7 +179,11 @@ that settle it exactly as they appear."""
 
     async def _one(self, statement: CitedStatement, sources: Mapping[str, str]) -> CheckedClaim:
         cited = await self._source_text.cited(statement, sources)
-        request = CitationRequest(statement=statement.text, sources=cited)
+        request = CitationRequest(
+            statement=statement.text,
+            sources=cited,
+            elsewhere=Elsewhere.passages(statement.text, sources),
+        )
         try:
             verdict = await self._worker.run(self.INSTRUCTIONS, request, ClaimVerdict)
         except WorkerError as error:

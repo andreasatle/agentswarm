@@ -599,6 +599,26 @@ class TavilyExtracted(BaseModel):
     results: list[TavilyPage] = []
 
 
+class Holes:
+    """Words a page's extract lost, which leave a preposition before a stop: "transposed into national law
+    by . It applies ... as of ." (EUR-Lex's summary of the product liability directive, ai-regulation,
+    2026-12-22: the writer took the lost dates for ones not yet set, and called the directive not yet
+    applicable, 13 days after it applied; the same page extracted again had them)."""
+
+    PATTERN: ClassVar[re.Pattern[str]] = re.compile(
+        r"\b(by|of|on|from|until|before|after|since)[ ]+(?=[.,;)](?!\d|[ ]?\.))"
+    )
+    MARK: ClassVar[str] = "[missing from this copy of the page]"
+
+    @classmethod
+    def count(cls, text: str) -> int:
+        return len(cls.PATTERN.findall(text))
+
+    @classmethod
+    def marked(cls, text: str) -> str:
+        return cls.PATTERN.sub(rf"\1 {cls.MARK}", text)
+
+
 class TavilySearch(Fetching):
     """The open web through Tavily's search API (goal 14; docs/design/web-research.md): ranked pages for a
     query, and a page's text cleaned of its navigation, so no scraping code of ours meets a site. A key in the
@@ -699,13 +719,16 @@ class TavilySearch(Fetching):
         if paper.pdfs or not self.web(paper):  # an index's paper: its PDF, or the user fetches it
             Fetching.download(self, paper, path)
             return
-        extracted = TavilyExtracted.model_validate_json(
-            self.post("/extract", TavilyExtract(urls=[paper.page]))
-        )
-        text = next((r.raw_content for r in extracted.results if r.raw_content), None)
+        text = self.extract(paper.page)
         if not text:
             raise OSError(f"no text could be taken from {paper.page}")
+        if Holes.count(text):  # extracted again, it may be whole; what is still missing is marked as missing
+            text = Holes.marked(min(text, self.extract(paper.page) or text, key=Holes.count))
         path.write_text(f"{paper.title}\n{paper.page}\n\n{text.strip()}\n")
+
+    def extract(self, page: str) -> str | None:
+        extracted = TavilyExtracted.model_validate_json(self.post("/extract", TavilyExtract(urls=[page])))
+        return next((r.raw_content for r in extracted.results if r.raw_content), None)
 
     def described(self, paper: Candidate) -> Candidate:
         """The page's own authors, year and title, from its citation metadata or its PDF; the search's
@@ -1547,8 +1570,8 @@ class PaperFinder:
     docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source
     and the passage that answer it, a passage plain code finds in that source; for the threads none answers it
     writes narrower queries, whose new results are picked from for those threads only. It stops when every
-    thread is covered, when a round covers no new thread, or after ROUNDS rounds (a ceiling on cost, not the
-    plan: a search still covering threads goes on)."""
+    thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on
+    cost, not the plan: a search still covering threads goes on)."""
 
     QUERY = """\
 You plan a search for the sources of a tutorial or guide on the topic given, for the reader described. First
@@ -1592,9 +1615,12 @@ Search ranks by matching words, so a thread's canonical work is often found only
     TITLE_RESULTS = 3  # results offered for a named title no index has, searched as a query
     CANDIDATES = 40  # known titles first; 2026-10-18: about 80 full abstracts cost $0.15 a pick on Sonnet
     ABSTRACT = 600  # characters of each abstract the picker reads
-    # follow-up rounds at most, a ceiling: the search stops sooner when a round covers no new thread. It
+    # follow-up rounds at most, a ceiling: the search stops sooner when it stalls. It
     # was 2, and ai-security's 12 threads stopped at 6 covered while still rising; the rest added by hand
     ROUNDS = 4
+    # rounds in a row that added sources and covered no new thread, before the search stops: after one, the
+    # regulation run stopped with 7 of 10 threads open, having just added the laws themselves (2026-12-22)
+    STALLED = 2
     PER_GAP = 2  # follow-up queries searched for each uncovered thread
     FOLLOW_UPS = 16  # follow-up queries in a round at most: PER_GAP for each of up to MORE threads
     MORE = 8  # sources added in a round at most: one for each uncovered thread (4 left ai-security's 6 gaps)
@@ -1812,7 +1838,7 @@ Search ranks by matching words, so a thread's canonical work is often found only
             checked, follow = await self.check(topic, know, picked, out, [c.thread for c in covered])
             covered = self.kept(covered, checked)
             progress.append(len(covered))
-            stalled = len(progress) > 1 and progress[-1] <= progress[-2]
+            stalled = len(progress) > self.STALLED and progress[-1] <= progress[-1 - self.STALLED]
             if len(covered) == len(self._threads) or stalled or round == self.ROUNDS:
                 break
             held = {c.thread for c in covered}

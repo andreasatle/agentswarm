@@ -12,6 +12,7 @@ from agentswarm.evaluation.papers import (
     Coverage,
     CoverageRequest,
     Found,
+    Holes,
     OpenAlexSearch,
     OpenAlexWork,
     PageMetadata,
@@ -719,6 +720,30 @@ class TestTavilySearch:
                 page, tmp_path / "q.txt"
             )
 
+    def test_an_extract_that_lost_its_dates_is_taken_again_and_what_stays_lost_is_marked(
+        self, tmp_path: Path
+    ) -> None:
+        def text(content: str) -> bytes:
+            return json.dumps({"results": [{"url": "https://e.eu/a", "raw_content": content}]}).encode()
+
+        class Twice(Answering):
+            def __init__(self, first: str, second: str) -> None:
+                super().__init__({})
+                self._texts = [text(first), text(second)]
+
+            def post(self, path: str, body: BaseModel) -> bytes:
+                return self._texts.pop(0)
+
+        page = Answering({"/search": self.RESULTS}).search("q", 1)[0]
+        lost, whole = "It applies as of . Set into law by , too.", "It applies as of 9 December 2026."
+        for second, kept in (
+            (whole, whole),
+            (lost, f"as of {Holes.MARK}. Set into law by {Holes.MARK}, too."),
+        ):
+            Twice(lost, second).download(page, tmp_path / "p.txt")
+            assert kept in (tmp_path / "p.txt").read_text()
+        assert Holes.count("a mind of . . . its own, up by .38 points") == 0  # an ellipsis, a decimal
+
     def test_an_arxiv_page_is_dated_by_its_id(self) -> None:
         answer = json.dumps(
             {
@@ -998,9 +1023,23 @@ class TestFollowUp:
         folder = await PaperFinder(worker, search, reader=FakeReader()).find(
             "Venice", "a visitor", 5, tmp_path
         )
-        assert len(asked) == 2 and folder.progress == (0, 0)  # stalled: no third check, no third search
+        assert len(asked) == 2 and folder.progress == (0, 0)  # the last search added nothing: no third check
         assert folder.answered == ()
         assert "**Threads no source covers:** what it costs; what to see" in folder.render()
+
+    async def test_rounds_that_add_sources_but_cover_nothing_end_it_after_two(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        open_ = ("venice museum hours", "venice sights", "venice art")
+        coverage = [Coverage(threads=[ThreadAnswer(thread=2, queries=[q])]) for q in open_]
+        worker, _ = self.worker(coverage, asked)
+        search = TextSearch(
+            {"vaporetto": [paper("fares")], open_[0]: [paper("museums")], open_[1]: [paper("sights")]},
+            {**self.TEXTS, "sights": "The sights."},
+        )
+        folder = await PaperFinder(worker, search, reader=FakeReader()).find(
+            "Venice", "a visitor", 5, tmp_path
+        )
+        assert folder.progress == (0, 0, 0) and len(folder.papers) == 3
 
     async def test_a_quote_that_is_only_a_link_covers_nothing(self, tmp_path: Path) -> None:
         asked: list[BaseModel] = []

@@ -34,7 +34,7 @@ from agentswarm.core.domain import (
     Sized,
     TeamName,
 )
-from agentswarm.evaluation.citations import CitationRequest, Support
+from agentswarm.evaluation.citations import CitationRequest, Elsewhere, Support
 from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, FlawKind, RedTeamReport
 from agentswarm.evaluation.score import Measure
 from agentswarm.gating.checks import TutorialCheck
@@ -449,7 +449,9 @@ document is finished as far as its writer knows. Find what is wrong with this se
         whole = WholeParts()
         cited = {
             c.statement.text: CitationRequest(
-                statement=c.statement.text, sources=await whole.cited(c.statement, sources)
+                statement=c.statement.text,
+                sources=await whole.cited(c.statement, sources),
+                elsewhere=Elsewhere.passages(c.statement.text, sources),
             )
             for c in flagged
         }

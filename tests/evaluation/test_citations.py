@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import ClassVar
 
 from pydantic import BaseModel
 
@@ -9,6 +10,7 @@ from agentswarm.evaluation.citations import (
     CitationAnswer,
     CitationAudit,
     CitationRequest,
+    Elsewhere,
     Side,
     Support,
 )
@@ -54,6 +56,38 @@ class TestCitationAudit:
         text = CitationAudit.render(results)
         assert text.startswith("2 statements: 1 supported, 1 partly, 0 unsupported, 0 not ruled")
         assert "named page right 1 of 1" in text
+
+
+class TestElsewhere:
+    SOURCES: ClassVar[dict[str, str]] = {
+        "act-10": "# Act, part 10 of 24\n\n'Intended purpose' means the use the provider intends.",
+        "act-11": "# Act, part 11 of 24\n\nA provider follows the intended purpose.",
+        "act-2-10": "# Another act, part 10\n\nThe intended purpose of another act.",
+        "rep-p001": "[page 1]\nThe provider intends a use.",
+    }
+
+    def test_a_statement_is_given_the_passages_of_the_same_document_that_share_its_words(self) -> None:
+        found = Elsewhere.passages(
+            "Intended purpose is the use the provider intends [@act-11].", self.SOURCES
+        )
+        assert [f.name for f in found] == ["act-10"] and "means the use" in found[0].text
+
+    def test_a_named_page_or_a_source_in_one_part_has_nothing_elsewhere(self) -> None:
+        sources = {**self.SOURCES, "rep-p009": "[page 9]\nThe provider intends a use.", "note": "A use."}
+        assert Elsewhere.passages("The provider intends a use [@rep-p001, page 1].", sources) == ()
+        assert Elsewhere.passages("The provider intends a use [@note].", sources) == ()
+
+    async def test_the_audit_gives_them_to_the_referee(self, tmp_path: Path) -> None:
+        (tmp_path / "sections").mkdir()
+        (tmp_path / "sources").mkdir()
+        (tmp_path / "sections" / "01-a.md").write_text("The provider intends the use [@act-11].\n")
+        for name, text in self.SOURCES.items():
+            (tmp_path / "sources" / f"{name}.md").write_text(text)
+        worker = FakeWorker([ruling(Support.SUPPORTED)])
+        audit = CitationAudit(tmp_path, worker)
+        await audit.audit(audit.statements())
+        request = worker.calls[0][1]
+        assert isinstance(request, CitationRequest) and [e.name for e in request.elsewhere] == ["act-10"]
 
 
 class TestChange:

@@ -380,8 +380,12 @@ class DocumentPipeline:
                     "exact title of a work that answers it, if you are sure it exists; prefer the primary "
                     "source (the paper, the organization's own report or documentation) to a report on it.",
                     "Don't search for a thread the writers compose from the sources themselves (a worked "
-                    "example, a comparison, conclusions), nor again for one an earlier search here didn't "
-                    "find: the writers say what no source covers.",
+                    "example, a comparison, conclusions), nor again for one a search asked for at this pause "
+                    "didn't find: the writers say what no source covers. The finder's own rounds, before "
+                    "this pause, don't count: they stop early and can be asked in better words.",
+                    "A thread can ask for several things: compare each thing it and the brief name with the "
+                    "sources. One that no source covers is a gap to search for, even when a source covers "
+                    "the rest of its thread; a superseded draft where a final version exists is one too.",
                     "Approve when the sources are on the topic and trustworthy enough for the reader.",
                     "Stop only when the sources are mostly off the topic or unusable (another language, "
                     "pages without content), so writing from them would waste the budget.",
