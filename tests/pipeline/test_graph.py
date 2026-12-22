@@ -8,6 +8,7 @@ import pytest
 from langgraph.graph import END, START, StateGraph
 
 from agentswarm.control.stand_in import Pause, StandInReply
+from agentswarm.evaluation.citations import AuditRecord, CitationAudit, Support
 from agentswarm.evaluation.papers import Candidate, Found, ReadingFolder
 from agentswarm.evaluation.redteam import Finding, FlawKind, RedTeamReport
 from agentswarm.llm.workers import WorkerError
@@ -24,7 +25,7 @@ from agentswarm.pipeline.run import (
     Stage,
     Working,
 )
-from agentswarm.pipeline.stages import Stages, StandInLeft, Written
+from agentswarm.pipeline.stages import ProjectStage, Stages, StandInLeft, Written
 
 
 class Ledger:
@@ -113,6 +114,7 @@ class FakeProject:
         self.revisions: list[Revision] = []
         self.broken = False  # the red team's model fails
         self.error = 0.0  # the audits' standard error
+        self.lacking: tuple[Finding, ...] = ()  # the statements an audit rules short of support
 
     def write(self, run: DocumentRun, policy: Policy, budget_left: float) -> Written:
         self.writes += 1
@@ -141,6 +143,7 @@ class FakeProject:
             unruled=0,
             moved=moved,
             error=self.error,
+            lacking=self.lacking,
         )
 
     def review(self, run: DocumentRun, policy: Policy, budget_left: float) -> Written:
@@ -797,3 +800,29 @@ class TestEarlierVersion:
         assert question is not None and Choice.EARLIER not in question.choices
         with pytest.raises(ValueError, match="can't take earlier"):
             runs.answer("sleep", Answer(choice=Choice.EARLIER))
+
+
+class TestLackingStatements:
+    def test_the_audits_statements_short_of_support_are_findings_to_fix(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        project = FakeProject(ledger, shares=[12, 17, 18])
+        lacking = Finding(where="B", evidence="A claim.", flaw="Partly.", fix="Cut.", kind=FlawKind.REVISE)
+        project.lacking = (lacking,)
+        runs = pipeline(project, ledger)
+        begin(runs, request(), tmp_path)
+        runs.answer("sleep", Answer(choice=Choice.YES))
+        question = runs.waiting("sleep")
+        assert question is not None and question.items == ('B: Partly. ("A claim.")',)
+        runs.answer("sleep", Answer(choice=Choice.REVISE))
+        assert project.revisions[0].findings == (lacking,)
+
+    def test_they_are_placed_at_their_section_with_the_referees_reason(self, tmp_path: Path) -> None:
+        (tmp_path / "sections").mkdir()
+        (tmp_path / "sections" / "02-b.md").write_text("## Batching\n\nA claim [@s].\n")
+        record = AuditRecord(
+            statements=("A claim [@s].",),
+            rulings={"A claim [@s].": Support.PARTLY},
+            reasons={"A claim [@s].": "it says less"},
+        )
+        found = ProjectStage.lacking(record, CitationAudit.cited(tmp_path), tmp_path)
+        assert [f.where for f in found] == ["Batching"] and "it says less" in found[0].flaw

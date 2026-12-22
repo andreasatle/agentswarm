@@ -431,7 +431,8 @@ class DocumentPipeline:
         others = [f for f in run.flaws if f not in fixable]
         found = "".join(f"\n{n}. {item}" for n, item in enumerate(self.items(fixable), 1))
         listed = (
-            f"The red team's findings, to fix unless you untick them ({len(fixable)}):{found}\n"
+            f"Findings to fix unless you untick them, the red team's and then the citation audit's "
+            f"({len(fixable)}):{found}\n"
             if fixable
             else ""
         )
@@ -495,8 +496,10 @@ class DocumentPipeline:
 
     @staticmethod
     def fixable(run: DocumentRun) -> tuple[Finding, ...]:
-        """The red team's findings the writers can make: those of the text, not of how documents are made."""
-        return tuple(f for f in run.flaws if f.kind is FlawKind.REVISE)
+        """What the writers can fix: the red team's findings about the text, not about how documents are made,
+        and the statements the last audit ruled short of full support."""
+        lacking = run.audits[-1].lacking if run.audits else ()
+        return (*(f for f in run.flaws if f.kind is FlawKind.REVISE), *lacking)
 
     @staticmethod
     def items(findings: tuple[Finding, ...]) -> tuple[str, ...]:

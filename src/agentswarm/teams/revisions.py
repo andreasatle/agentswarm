@@ -130,8 +130,7 @@ class UserRevisions:
 
     def task(self, placed: Placed) -> str:
         listed = [f'(the user) "{i}"' for i in placed.instructions] + [
-            f'(a red-team finding the user agreed with) {f.flaw} The passage: "{f.evidence}". '
-            f"Suggested: {f.fix}"
+            f'(a finding the user agreed with) {f.flaw} The passage: "{f.evidence}". Suggested: {f.fix}'
             for f in placed.findings
         ]
         numbered = " ".join(f"({n}) {item}" for n, item in enumerate(listed, 1))

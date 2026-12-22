@@ -5,7 +5,7 @@ has a Protocol so the graph can be tested with fakes."""
 import asyncio
 import math
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
@@ -22,7 +22,14 @@ from agentswarm.core.domain import ArtifactId, Level, Resolution, Usage
 from agentswarm.evaluation.citations import AuditRecord, Change, CitationAudit, Support
 from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceText
 from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, WebPage
-from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, RedTeamReport, SourceCheck
+from agentswarm.evaluation.redteam import (
+    DocumentAttack,
+    DocumentRedTeam,
+    Finding,
+    FlawKind,
+    RedTeamReport,
+    SourceCheck,
+)
 from agentswarm.evaluation.repository import RepositorySources, Snapshot
 from agentswarm.llm.models import ChatModels
 from agentswarm.llm.workers import LangChainWorkers, Worker
@@ -402,15 +409,19 @@ class ProjectStage:
         project = Project.open(config, run.board, ProjectServices(teams=self._catalog))
         try:
             referee = config.review.referee if config.review is not None else "referee"
-            audit = CitationAudit(self.level(run, config), project.worker(referee, self.AUDIT))
+            level = self.level(run, config)
+            audit = CitationAudit(level, project.worker(referee, self.AUDIT))
             seed = policy.audit_seed + run.reviews + run.revisions
             record = AuditRecord.load(run.board)
             if run.revisions and run.audits and record is not None:
                 change, record = asyncio.run(audit.change(record, policy.audit_sample, seed))
                 record.save(run.board)
-                return self.moved(run.audits[-1], change)
+                moved = self.moved(run.audits[-1], change)
+                return moved.model_copy(update={"lacking": self.lacking(record, audit.statements(), level)})
             results = asyncio.run(audit.audit(audit.sample(policy.audit_sample, seed)))
-            AuditRecord().after([s for _, s in audit.statements()], results).save(run.board)
+            record = AuditRecord().after([s for _, s in audit.statements()], results)
+            record.save(run.board)
+            lacking = self.lacking(record, audit.statements(), level)
         finally:
             project.close()
         return AuditResult(
@@ -418,7 +429,33 @@ class ProjectStage:
             partly=sum(r.support is Support.PARTLY for r in results),
             unsupported=sum(r.support is Support.UNSUPPORTED for r in results),
             unruled=sum(r.support is None for r in results),
+            lacking=lacking,
         )
+
+    @staticmethod
+    def lacking(
+        record: AuditRecord, statements: Sequence[tuple[str, str]], level: Path
+    ) -> tuple[Finding, ...]:
+        """The statements short of full support as findings, each placed at its section, so a round of changes
+        fixes those and not "whatever lacks support" (2026-12-21: the stand-in said twice that the pause
+        didn't name them, and the round it asked for left as many behind)."""
+        files = {statement: file for file, statement in statements}
+        found: list[Finding] = []
+        for statement, support, reason in record.lacking():
+            text = (level / "sections" / files[statement]).read_text()
+            how = "only partly supports" if support is Support.PARTLY else "doesn't support"
+            found.append(
+                Finding(
+                    where=UserRevisions.title(text) or files[statement],
+                    evidence=statement,
+                    flaw=f"The cited source {how} this statement: {' '.join(reason.split())}",
+                    fix="State only what the cited source says, or cite the source that says the rest, or "
+                    "cut what no source says.",
+                    kind=FlawKind.REVISE,
+                    fact=True,
+                )
+            )
+        return tuple(found)
 
     @staticmethod
     def moved(last: AuditResult, change: Change) -> AuditResult:

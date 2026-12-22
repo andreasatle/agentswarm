@@ -100,6 +100,8 @@ class AuditResult(Frozen):
         0.0  # the standard error of the moves since the last whole audit, from sampling the changes
     )
     summary: str = ""  # that audit in words
+    # the statements it ruled short of full support, as findings to fix at the publishing pause
+    lacking: tuple[Finding, ...] = ()
 
     @property
     def total(self) -> int:

@@ -75,6 +75,7 @@ class AuditRecord(Frozen):
 
     statements: tuple[str, ...] = ()
     rulings: dict[str, Support] = {}
+    reasons: dict[str, str] = {}  # the referee's, for the rulings short of full support
 
     @classmethod
     def load(cls, folder: Path) -> Self | None:
@@ -87,7 +88,20 @@ class AuditRecord(Frozen):
     def after(self, statements: Sequence[str], results: Sequence[Audited]) -> "AuditRecord":
         """The record of a new version: its statements, and the rulings known with the new ones added."""
         ruled = {r.statement: r.support for r in results if r.support is not None}
-        return AuditRecord(statements=tuple(statements), rulings={**self.rulings, **ruled})
+        short = {r.statement: r.reason for r in results if r.support in (Support.PARTLY, Support.UNSUPPORTED)}
+        return AuditRecord(
+            statements=tuple(statements),
+            rulings={**self.rulings, **ruled},
+            reasons={**self.reasons, **short},
+        )
+
+    def lacking(self) -> tuple[tuple[str, Support, str], ...]:
+        """This version's statements ruled short of full support, each with its ruling and the reason."""
+        return tuple(
+            (s, self.rulings[s], self.reasons.get(s, ""))
+            for s in self.statements
+            if self.rulings.get(s, Support.SUPPORTED) is not Support.SUPPORTED
+        )
 
 
 class Side(Frozen):

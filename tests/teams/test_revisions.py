@@ -83,5 +83,5 @@ class TestUserRevisions:
         assert any(isinstance(e, SectionAssigned) and e.section == entry for e in history)
         assert any(isinstance(e, Sized) and e.fits for e in history)
         text = views.artifact(task).task
-        assert "(1) (the user)" in text and "(2) (a red-team finding the user agreed with) Wrong." in text
+        assert "(1) (the user)" in text and "(2) (a finding the user agreed with) Wrong." in text
         assert "The user's word settles" in text

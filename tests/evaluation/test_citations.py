@@ -3,6 +3,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from agentswarm.evaluation.citations import (
+    Audited,
     AuditRecord,
     Change,
     CitationAnswer,
@@ -102,3 +103,12 @@ class TestChange:
         record = AuditRecord(statements=(self.KEPT,), rulings={self.KEPT: Support.PARTLY})
         record.save(tmp_path)
         assert AuditRecord.load(tmp_path) == record
+
+    def test_a_versions_statements_short_of_support_are_named_with_the_reason(self) -> None:
+        results = [
+            Audited(file="a", statement=s, support=ruled, page_right=None, reason=f"about {s}")
+            for s, ruled in ((self.KEPT, Support.SUPPORTED), (self.OLD, Support.PARTLY))
+        ]
+        record = AuditRecord().after((self.KEPT, self.OLD), results)
+        assert record.lacking() == ((self.OLD, Support.PARTLY, f"about {self.OLD}"),)
+        assert record.after((self.KEPT, self.NEW), []).lacking() == ()  # gone from the next version
