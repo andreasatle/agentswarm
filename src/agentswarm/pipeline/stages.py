@@ -130,12 +130,10 @@ class MeteredModel:
         model: str | None = None,
         temperature: float | None = None,
         calls: int = 1,
-        max_tokens: int | None = None,
     ) -> None:
         self._record_as = record_as
         self._model = model or self.MODEL
         self._temperature = temperature  # None: the template's
-        self._max_tokens = max_tokens  # one reply's limit, its thinking included; None: the template's
         self._calls = calls  # model calls a worker may make: more than one only where it uses tools
         self.spent = 0.0
 
@@ -143,8 +141,6 @@ class MeteredModel:
         models = DocumentImport.models()
         if self._temperature is not None:
             models[self._model] = models[self._model].model_copy(update={"temperature": self._temperature})
-        if self._max_tokens is not None:
-            models[self._model] = models[self._model].model_copy(update={"max_tokens": self._max_tokens})
         model = models[self._model]
         limits = SpendLimits.load()
         shared = SharedSpend(limits, SystemClock()) if limits is not None else None
@@ -243,7 +239,24 @@ class ProjectStage:
             snapshot = Snapshot.load(run.sources)
             if snapshot is not None:
                 self.tutorial(path, snapshot)
+        else:
+            self.relimit(path)
         return path
+
+    @staticmethod
+    def relimit(path: Path) -> None:
+        """The template's output limits for a project written before they were raised, so a run stopped by a
+        limit too low goes on under the new one (ai-regulation-2, 2026-12-22: 32 sources, and the brief broke
+        off at 16,384 tokens)."""
+        config: dict[str, Any] = yaml.safe_load(path.read_text())
+        raised = False
+        for name, model in DocumentImport.models().items():
+            held = config["models"].get(name)
+            if held is not None and (held.get("max_tokens") or 0) < (model.max_tokens or 0):
+                held["max_tokens"] = model.max_tokens
+                raised = True
+        if raised:
+            path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
 
     TUTORIAL = "tutorial"  # the check's name in a tutorial's project
     CONVENTIONS = (
@@ -578,9 +591,6 @@ class StandInStage:
     # model calls for one answer: to list, search and read some sources, then answer. It had 1, so it never
     # read what it listed ("a call limit stopped this check", data-for-ai, 2026-12-17)
     CALLS = 16
-    # one reply, thinking included: twice at a publishing pause the answer broke off mid-sentence under the
-    # template's 16,384, after $0.2-0.3 of reading (ai-in-production, 2026-12-21)
-    MAX_TOKENS = 32_768
 
     @property
     def model(self) -> str:
@@ -589,9 +599,7 @@ class StandInStage:
     def answer(self, run: DocumentRun, pause: Pause) -> StandInReply:
         goal = f"A document on: {run.request.topic}\nFor: {run.request.reader}"
         goal += f"\nThe brief, in the owner's words: {run.request.goal}" if run.request.goal else ""
-        worker = MeteredModel(
-            Names.project(run), self.MODEL, calls=self.CALLS, max_tokens=self.MAX_TOKENS
-        ).worker()
+        worker = MeteredModel(Names.project(run), self.MODEL, calls=self.CALLS).worker()
         return asyncio.run(StandIn(worker).answer(goal, pause, run.folder, SourceText()))
 
 

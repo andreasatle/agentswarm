@@ -161,6 +161,19 @@ class TestProjectStage:
         config = ProjectConfig.load(reviewing)
         assert review.finding_referee == "referee-fast" and config.models["referee-fast"].thinking is False
 
+    def test_a_run_stopped_by_an_output_limit_since_raised_goes_on_under_the_new_one(
+        self, tmp_path: Path
+    ) -> None:
+        folder = run(tmp_path)
+        folder.sources.mkdir(parents=True)
+        (folder.sources / "paper.txt").write_text("Sleep and memory\nA. Author, the text.")
+        stage = ProjectStage(Ledger())
+        written = stage.config(folder, Policy.load(), 1.0)
+        new = ProjectConfig.load(written)
+        written.write_text(written.read_text().replace("max_tokens: 32768", "max_tokens: 16384"))
+        assert ProjectConfig.load(written) != new
+        assert ProjectConfig.load(stage.config(folder, Policy.load(), 1.0)) == new
+
     def test_a_tutorials_blocks_check_the_writers_the_gate_and_the_review(self, tmp_path: Path) -> None:
         repo = tmp_path / "demo"
         repo.mkdir()
