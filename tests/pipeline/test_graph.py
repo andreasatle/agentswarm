@@ -341,6 +341,34 @@ class TestStandInRuns:
         offered = [c.name for c in runs.pause(run.model_copy(update={"revisions": 2}), question).choices]
         assert offered == ["yes", "stop"]
 
+    def test_while_the_audit_names_statements_to_fix_it_may_ask_for_four_rounds(self, tmp_path: Path) -> None:
+        runs, _ = self.lacking(tmp_path, FakeStandIn({}))
+        run, question = runs.run("sleep"), runs.waiting("sleep")
+        assert question is not None
+        for rounds, more in ((3, True), (4, False)):
+            pause = runs.pause(run.model_copy(update={"revisions": rounds}), question)
+            assert ("revise" in [c.name for c in pause.choices]) is more
+            assert (DocumentPipeline.LAST_ROUND in pause.criteria) is not more
+
+    def test_what_it_leaves_ticked_when_publishing_is_listed_for_the_user(self, tmp_path: Path) -> None:
+        runs, answer = self.lacking(tmp_path, FakeStandIn({}))
+        run = runs.answer("sleep", answer)
+        assert run.stage is Stage.PUBLISHED
+        assert [n for n in run.notes if n.startswith("published with")] == [
+            'published with this left to fix: B: Partly. ("A claim.")'
+        ]
+
+    def lacking(self, tmp_path: Path, stand_in: FakeStandIn) -> tuple[DocumentPipeline, Answer]:
+        """A run at its publishing pause with two statements short of support, and a yes unticking one."""
+        ledger = Ledger()
+        project = FakeProject(ledger, shares=[12, 17])
+        first = Finding(where="B", evidence="A claim.", flaw="Partly.", fix="Cut.", kind=FlawKind.REVISE)
+        project.lacking = (first, first.model_copy(update={"evidence": "Another."}))
+        runs = pipeline(project, ledger, stand_in=stand_in)
+        begin(runs, request(), tmp_path)
+        runs.answer("sleep", Answer(choice=Choice.YES))
+        return runs, Answer(choice=Choice.YES, drop=(2,), by=stand_in.model)
+
 
 class TestDocumentPipeline:
     def test_a_run_pauses_for_the_sources_and_the_publishing_and_reviews_by_the_policy(

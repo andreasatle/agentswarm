@@ -486,6 +486,9 @@ class DocumentPipeline:
         update = self.answered(run, answer)
         if answer.choice is Choice.YES and answer.title is not None and answer.title != run.heading:
             update["title"] = answer.title
+        if answer.choice is Choice.YES and answer.by is not None:
+            left = [i for n, i in enumerate(self.items(fixable), 1) if n not in answer.drop]
+            update["notes"] = (*update["notes"], *(f"published with this left to fix: {i}" for i in left))
         if answer.choice is Choice.REVISE:
             update["revision"] = Revision(
                 findings=tuple(f for n, f in enumerate(fixable, 1) if n not in answer.drop),
@@ -676,6 +679,16 @@ class DocumentPipeline:
     # The stand-in in the user's seat (control/stand_in.py, docs/design/outer-loop.md)
 
     STAND_IN_ROUNDS: ClassVar[int] = 2  # rounds of changes it may ask for; then it must finish or stop
+    # and while the last audit names statements short of support, which the writers can fix: the production
+    # run stopped after two rounds with three such statements named and no way to have them fixed (2026-12-21)
+    STAND_IN_ROUNDS_NAMED: ClassVar[int] = 4
+    LAST_ROUND: ClassVar[str] = (
+        "No round of changes is left, and this replaces what is said above about revising. Choose yes when "
+        "every real flaw still in the document is minor: name each in your reasons, and untick only the "
+        "findings that are wrong; those left ticked are listed for the owner. A statement that is false, "
+        "that its source contradicts, or that would mislead the reader is not minor: then choose earlier if "
+        "it is offered and that version doesn't have the flaw, or stop."
+    )
     STAND_IN_SEARCHES: ClassVar[int] = 2  # rounds of searches it may ask for at the sources
     STAND_IN_ANSWERS: ClassVar[int] = 12  # answers in a row, against a loop
     MEANINGS: ClassVar[dict[Choice, str]] = {
@@ -721,10 +734,13 @@ class DocumentPipeline:
     def pause(self, run: DocumentRun, question: Question) -> Pause:
         """The question as the stand-in is given it: rounds of changes stop being offered after a few."""
         publishing = question.title == self.PUBLISHING_QUESTION
+        named = bool(run.audits and run.audits[-1].lacking)
+        rounds = self.STAND_IN_ROUNDS_NAMED if named else self.STAND_IN_ROUNDS
+        spent = run.revisions >= rounds
         offered = [
             c
             for c in question.choices
-            if not (c is Choice.REVISE and run.revisions >= self.STAND_IN_ROUNDS)
+            if not (c is Choice.REVISE and spent)
             and not (c is Choice.SEARCH and run.searches >= self.STAND_IN_SEARCHES)
         ]
         text = (
@@ -751,7 +767,7 @@ class DocumentPipeline:
             ),
             items=question.items,
             text=text,
-            criteria=question.criteria,
+            criteria=(*question.criteria, self.LAST_ROUND) if publishing and spent else question.criteria,
             evidence=question.evidence,
             delegable=question.delegable,
         )

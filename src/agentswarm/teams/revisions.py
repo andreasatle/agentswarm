@@ -139,7 +139,9 @@ class UserRevisions:
             "The user's word settles what they ask; where an instruction is a rule for the whole document, "
             "apply it where this section breaks it and leave the section as it is otherwise. Keep every "
             f"factual statement cited to its source, follow {self._brief} (its length included), and "
-            "change only what these need."
+            "change only what these need. A cited sentence says only what its source says: a caveat or "
+            "remark of your own goes in a sentence of its own, with no citation, or is left out. Say that a "
+            "source doesn't measure or state something only after finding that it doesn't."
         )
 
     def create(self, placement: Placement) -> tuple[ArtifactId, ...]:
