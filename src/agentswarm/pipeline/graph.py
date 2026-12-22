@@ -204,11 +204,13 @@ class DocumentPipeline:
         }
 
     def audit(self, run: DocumentRun) -> Update:
-        blocked = self.over(run, self.policy(run).estimates.audit, "audit")
+        # after a round of changes both sides of them are ruled on, the new statements and the replaced ones
+        sides = 2 if run.revisions else 1
+        blocked = self.over(run, sides * self.policy(run).estimates.audit, "audit")
         if blocked is not None:
             return blocked
         result = self.apart(self._stages.checking.audit, run, self.policy(run))
-        if result.total == 0:
+        if result.total == 0 and result.moved is None:
             raise RuntimeError("the audit found no cited statements; a review would have nothing to go on")
         return {
             "stage": Stage.CHECKING,
@@ -416,7 +418,7 @@ class DocumentPipeline:
 
     def approve_publishing(self, run: DocumentRun) -> Update:
         audit = run.audits[-1].render() if run.audits else "not audited"
-        trend = self.trend(run.audits)
+        trend = self.trend(run)
         spent = self._stages.spending.spent(run)
         issues = (
             ReferenceCheck.issues(run.document.read_text())
@@ -467,7 +469,7 @@ class DocumentPipeline:
                     "the document or a source shows to be wrong, and recompute any number it is about.",
                     "Untick only on what you read in this run's files, and name the file in your checks; "
                     "never from memory of a paper or of the field.",
-                    "When the latest audit is below an earlier one, the last round made the document worse: "
+                    "When the details say the last round lowered the support, it made the document worse: "
                     "don't publish it as it is; revise, telling the writers to remove or source what that "
                     "round added without support, or, when revise isn't offered, choose earlier.",
                     "Untick a finding no source could fix: the writers may only write what the sources say, "
@@ -524,20 +526,22 @@ class DocumentPipeline:
             update["request"] = run.request.model_copy(update={"budget": answer.budget})
         return update
 
-    @staticmethod
-    def trend(audits: tuple[AuditResult, ...]) -> str:
+    @classmethod
+    def trend(cls, run: DocumentRun) -> str:
         """The citation support audit by audit, so a round of changes that lowered it is seen at the
         publishing (2026-12-18: the data run's second round fell from 90% to 70% and was published)."""
-        if len(audits) < 2:
+        if len(run.audits) < 2:
             return ""
-        line = "Citations fully supported, audit by audit: " + " → ".join(f"{a.share:.0%}" for a in audits)
-        best = max(audits[:-1], key=lambda a: a.share)
-        if audits[-1].share < best.share:
+        shares = " → ".join(f"{a.share:.0%}" for a in run.audits)
+        line = f"Citations fully supported, audit by audit: {shares}"
+        if cls.worse(run):
             line += (
-                f". The latest is below an earlier {best.share:.0%}: the last round lowered the support "
-                "(the earlier versions are kept in the run's history)"
+                f". The latest is below an earlier {cls.best_share(run):.0%}: the last round "
+                "lowered the support (the earlier versions are kept in the run's history)"
             )
         return line + ".\n"
+
+    MARGIN: ClassVar[float] = 0.02  # a drop in support that counts: about three statements of 150
 
     @staticmethod
     def shown(run: DocumentRun) -> tuple[AuditResult, ...]:
@@ -554,9 +558,14 @@ class DocumentPipeline:
     def worse(cls, run: DocumentRun) -> bool:
         """Whether an earlier version at this pause had better support than the one here now: then it can be
         published instead (2026-12-21: the production run's rounds fell 85% → 80% → 75%, revise was no
-        longer offered, and the stand-in could only stop the run, the 85% version unused)."""
+        longer offered, and the stand-in could only stop the run, the 85% version unused). Only an audit of
+        the changes can say so, and by more than a statement or two or the sampling of a big change: two
+        whole audits differ by the referee's and the sample's chance alone (the same day, the guardrails
+        run: its rounds' fixes thrown away)."""
         shown = cls.shown(run)
-        return len(shown) > 1 and shown[-1].share < cls.best_share(run)
+        if len(shown) < 2 or shown[-1].moved is None:
+            return False
+        return cls.best_share(run) - shown[-1].share > max(cls.MARGIN, 2 * shown[-1].error)
 
     @staticmethod
     def written(run: DocumentRun) -> tuple[str, ...]:
@@ -855,7 +864,7 @@ class DocumentPipeline:
         if not earlier:
             raise ValueError("no earlier version reached the publishing: revise, publish or stop")
         best = max(earlier, key=lambda m: m.run.audits[-1].share)
-        if path[-1].run.audits and best.run.audits[-1].share <= path[-1].run.audits[-1].share:
+        if not self.worse(path[-1].run):
             raise ValueError("no earlier version has better support than this one")
         return best
 

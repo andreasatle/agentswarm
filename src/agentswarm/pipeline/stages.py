@@ -3,6 +3,7 @@ the citation audit, the page). The graph (graph.py) only orders them and pauses 
 has a Protocol so the graph can be tested with fakes."""
 
 import asyncio
+import math
 import shutil
 from collections.abc import Callable
 from datetime import date
@@ -18,7 +19,7 @@ from agentswarm.control.stand_in import Pause, StandIn, StandInReply
 from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import ProjectConfig, SpendLimits, TutorialTarget
 from agentswarm.core.domain import ArtifactId, Level, Resolution, Usage
-from agentswarm.evaluation.citations import CitationAudit, Support
+from agentswarm.evaluation.citations import AuditRecord, Change, CitationAudit, Support
 from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceText
 from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, WebPage
 from agentswarm.evaluation.redteam import DocumentAttack, DocumentRedTeam, RedTeamReport, SourceCheck
@@ -316,6 +317,8 @@ class ProjectStage:
             folder = config.review.sections if config.review is not None else "sections"
             brief = config.review.brief if config.review is not None else "docs/brief.md"
             level = self.level(run, config)
+            if AuditRecord.load(run.board) is None:  # audited before records were kept: its text at least
+                AuditRecord(statements=tuple(s for _, s in CitationAudit.cited(level))).save(run.board)
             texts = {f"{folder}/{p.name}": p.read_text() for p in sorted((level / folder).glob("*.md"))}
             placement = UserRevisions.place(revision.instructions, revision.findings, texts)
             UserRevisions(project.board, project.create_artifact, brief).create(placement)
@@ -400,9 +403,14 @@ class ProjectStage:
         try:
             referee = config.review.referee if config.review is not None else "referee"
             audit = CitationAudit(self.level(run, config), project.worker(referee, self.AUDIT))
-            results = asyncio.run(
-                audit.audit(audit.sample(policy.audit_sample, policy.audit_seed + run.reviews))
-            )
+            seed = policy.audit_seed + run.reviews + run.revisions
+            record = AuditRecord.load(run.board)
+            if run.revisions and run.audits and record is not None:
+                change, record = asyncio.run(audit.change(record, policy.audit_sample, seed))
+                record.save(run.board)
+                return self.moved(run.audits[-1], change)
+            results = asyncio.run(audit.audit(audit.sample(policy.audit_sample, seed)))
+            AuditRecord().after([s for _, s in audit.statements()], results).save(run.board)
         finally:
             project.close()
         return AuditResult(
@@ -410,6 +418,23 @@ class ProjectStage:
             partly=sum(r.support is Support.PARTLY for r in results),
             unsupported=sum(r.support is Support.UNSUPPORTED for r in results),
             unruled=sum(r.support is None for r in results),
+        )
+
+    @staticmethod
+    def moved(last: AuditResult, change: Change) -> AuditResult:
+        """The audit after a round of changes: the last one's share, moved by what changed."""
+        added, replaced = change.added, change.replaced
+        return AuditResult(
+            supported=added.count(Support.SUPPORTED),
+            partly=added.count(Support.PARTLY),
+            unsupported=added.count(Support.UNSUPPORTED),
+            unruled=added.count(None),
+            moved=change.share(last.share),
+            error=math.hypot(last.error, change.error),
+            summary=f"the last audit's {last.share:.0%}, moved by what changed. New or changed: "
+            f"{added.size}, of {len(added.rulings)} checked {added.count(Support.SUPPORTED)} hold up; "
+            f"replaced or removed: {replaced.size}, of {len(replaced.rulings)} checked "
+            f"{replaced.count(Support.SUPPORTED)} held up",
         )
 
 

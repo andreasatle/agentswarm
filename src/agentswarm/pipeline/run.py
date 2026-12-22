@@ -93,6 +93,13 @@ class AuditResult(Frozen):
     partly: int
     unsupported: int
     unruled: int
+    # after a round of the user's changes the audit rules on the changed statements only: the counts above are
+    # of the new ones, and the share is the last audit's, moved by them and by the ones they replaced
+    moved: float | None = None
+    error: float = (
+        0.0  # the standard error of the moves since the last whole audit, from sampling the changes
+    )
+    summary: str = ""  # that audit in words
 
     @property
     def total(self) -> int:
@@ -100,11 +107,15 @@ class AuditResult(Frozen):
 
     @property
     def share(self) -> float:
-        """Fully supported, of the statements ruled on."""
+        """Fully supported, of the statements ruled on (or the last audit's share, moved by the changes)."""
+        if self.moved is not None:
+            return self.moved
         ruled = self.supported + self.partly + self.unsupported
         return self.supported / ruled if ruled else 0.0
 
     def render(self) -> str:
+        if self.moved is not None:
+            return f"{self.share:.0%} of cited statements fully supported, by estimate: {self.summary}"
         return (
             f"{self.supported} of {self.total} cited statements fully supported ({self.share:.0%}), "
             f"{self.partly} partly, {self.unsupported} not"

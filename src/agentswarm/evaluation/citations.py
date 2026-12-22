@@ -7,12 +7,13 @@ the source supports the statement. Each statement is one line (the documents kee
 result is a count anyone can check: supported, partly, not supported, and whether a named page holds it.
 """
 
+import math
 import random
 import re
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -65,6 +66,79 @@ class Audited(Frozen):
     reason: str
 
 
+class AuditRecord(Frozen):
+    """What the last audit saw, kept beside the board: every cited statement of that version, and the rulings
+    made so far. The next audit rules only on what changed (docs/design/outer-loop.md: the same twenty
+    unchanged statements, ruled on twice, came out 80% and then 75%, 2026-12-21)."""
+
+    NAME: ClassVar[str] = "audit.json"
+
+    statements: tuple[str, ...] = ()
+    rulings: dict[str, Support] = {}
+
+    @classmethod
+    def load(cls, folder: Path) -> Self | None:
+        path = folder / cls.NAME
+        return cls.model_validate_json(path.read_text()) if path.is_file() else None
+
+    def save(self, folder: Path) -> None:
+        (folder / self.NAME).write_text(self.model_dump_json(indent=1))
+
+    def after(self, statements: Sequence[str], results: Sequence[Audited]) -> "AuditRecord":
+        """The record of a new version: its statements, and the rulings known with the new ones added."""
+        ruled = {r.statement: r.support for r in results if r.support is not None}
+        return AuditRecord(statements=tuple(statements), rulings={**self.rulings, **ruled})
+
+
+class Side(Frozen):
+    """The statements on one side of a change (the new ones, or those they replaced), and the rulings on a
+    sample of them."""
+
+    size: int
+    rulings: tuple[Support | None, ...]
+
+    def count(self, support: Support | None) -> int:
+        return sum(r is support for r in self.rulings)
+
+    @property
+    def lacking(self) -> float:
+        """How many of the side's statements lack full support, estimated from the sample."""
+        ruled = len(self.rulings) - self.count(None)
+        return self.size * (1 - self.count(Support.SUPPORTED) / ruled) if ruled else 0.0
+
+    @property
+    def variance(self) -> float:
+        """Of that estimate, from the sampling: none when every statement was ruled on."""
+        ruled = len(self.rulings) - self.count(None)
+        if not ruled:
+            return 0.0
+        held = (self.count(Support.SUPPORTED) + 1) / (ruled + 2)  # never quite 0 or 1 from a few rulings
+        return self.size * (self.size - ruled) * held * (1 - held) / ruled
+
+
+class Change(Frozen):
+    """What a round of changes did to a document's cited statements."""
+
+    before: int  # cited statements, before and after
+    after: int
+    added: Side
+    replaced: Side
+
+    def share(self, earlier: float) -> float:
+        """The share fully supported now, given the share before: moved only by the statements that changed.
+        With a side none of whose statements could be ruled on, nothing is known, and the share stays."""
+        if any(side.size and side.count(None) == len(side.rulings) for side in (self.added, self.replaced)):
+            return earlier
+        lacking = self.before * (1 - earlier) + self.added.lacking - self.replaced.lacking
+        return 1 - min(max(lacking / self.after, 0.0), 1.0) if self.after else 0.0
+
+    @property
+    def error(self) -> float:
+        """The standard error of the move in the share, from ruling on samples of the changed statements."""
+        spread = math.sqrt(self.added.variance + self.replaced.variance)
+        return spread / self.after if self.after else 0.0
+
+
 class CitationAudit:
     INSTRUCTIONS = """\
 You check one statement of a document against the source text it cites. Decide from the source alone
@@ -81,11 +155,15 @@ in your reason."""
         self._worker = worker
 
     def statements(self) -> list[tuple[str, str]]:
+        return self.cited(self._level)
+
+    @classmethod
+    def cited(cls, level: Path) -> list[tuple[str, str]]:
         """(file, line) for every line of the sections that cites a source."""
         found: list[tuple[str, str]] = []
-        for path in sorted((self._level / "sections").glob("*.md")):
+        for path in sorted((level / "sections").glob("*.md")):
             for line in path.read_text().splitlines():
-                if self.CITATION.search(line) and not line.startswith("#"):
+                if cls.CITATION.search(line) and not line.startswith("#"):
                     found.append((path.name, line.strip()))
         return found
 
@@ -137,6 +215,24 @@ in your reason."""
                 )
             )
         return results
+
+    async def change(self, record: AuditRecord, size: int, seed: int) -> tuple[Change, AuditRecord]:
+        """The statements new since the record and those they replaced, a sample of each side ruled on; a
+        statement ruled on before keeps its ruling."""
+        before, now = list(dict.fromkeys(record.statements)), dict[str, str]()
+        for file, statement in self.statements():
+            now.setdefault(statement, file)
+        draw = random.Random(seed)
+        gone = [s for s in before if s not in now]
+        new = [s for s in now if s not in set(before)]
+        samples = [draw.sample(side, min(size, len(side))) for side in (new, gone)]
+        unknown = [(now.get(s, ""), s) for sample in samples for s in sample if s not in record.rulings]
+        updated = record.after(tuple(now), await self.audit(unknown))
+        added, replaced = (
+            Side(size=len(side), rulings=tuple(updated.rulings.get(s) for s in sample))
+            for side, sample in zip((new, gone), samples, strict=True)
+        )
+        return Change(before=len(before), after=len(now), added=added, replaced=replaced), updated
 
     @staticmethod
     def render(results: Sequence[Audited]) -> str:

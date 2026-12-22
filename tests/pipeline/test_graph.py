@@ -112,6 +112,7 @@ class FakeProject:
         self.attacks = 0
         self.revisions: list[Revision] = []
         self.broken = False  # the red team's model fails
+        self.error = 0.0  # the audits' standard error
 
     def write(self, run: DocumentRun, policy: Policy, budget_left: float) -> Written:
         self.writes += 1
@@ -132,7 +133,15 @@ class FakeProject:
         supported = self._shares.pop(0)
         if supported < 0:  # no cited statement found
             return AuditResult(supported=0, partly=0, unsupported=0, unruled=0)
-        return AuditResult(supported=supported, partly=20 - supported, unsupported=0, unruled=0)
+        moved = supported / 20 if run.revisions else None  # after a round, of the changed statements only
+        return AuditResult(
+            supported=supported,
+            partly=20 - supported,
+            unsupported=0,
+            unruled=0,
+            moved=moved,
+            error=self.error,
+        )
 
     def review(self, run: DocumentRun, policy: Policy, budget_left: float) -> Written:
         self.reviews += 1
@@ -582,14 +591,22 @@ class TestAuditTrend:
     def audit(supported: int) -> AuditResult:
         return AuditResult(supported=supported, partly=0, unsupported=10 - supported, unruled=0)
 
+    @staticmethod
+    def run(*audits: AuditResult) -> DocumentRun:
+        return DocumentRun(request=request(), folder=Path("run"), audits=audits)
+
     def test_a_round_that_lowers_the_support_is_named(self) -> None:
-        line = DocumentPipeline.trend((self.audit(7), self.audit(9), self.audit(7)))
+        moved = self.audit(7).model_copy(update={"moved": 0.7})
+        line = DocumentPipeline.trend(self.run(self.audit(7), self.audit(9), moved))
         assert "70% → 90% → 70%" in line
         assert "below an earlier 90%" in line
 
     def test_a_rising_support_is_only_listed_and_one_audit_not_at_all(self) -> None:
-        assert "below" not in DocumentPipeline.trend((self.audit(7), self.audit(9)))
-        assert DocumentPipeline.trend((self.audit(7),)) == ""
+        assert "below" not in DocumentPipeline.trend(self.run(self.audit(7), self.audit(9)))
+        assert DocumentPipeline.trend(self.run(self.audit(7))) == ""
+
+    def test_two_whole_audits_that_differ_say_nothing_of_the_round_between(self) -> None:
+        assert "below" not in DocumentPipeline.trend(self.run(self.audit(9), self.audit(7)))
 
 
 class TestCutShort:
@@ -763,6 +780,15 @@ class TestEarlierVersion:
         last = runs.history("sleep")[-2].answer
         assert last is not None and last.choice is Choice.YES and last.by == "fake:stand-in"
         assert last.reasons is not None and last.reasons.startswith("published the earlier version")
+
+    def test_a_drop_the_sampling_could_explain_offers_no_earlier_one(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        runs = self.lowered(tmp_path, ledger, shares=[12, 17, 15])
+        run = runs.run("sleep")
+        last = run.audits[-1]
+        for update in ({"error": 0.06}, {"moved": 0.84}):  # two errors of 6 points; one point
+            audits = (*run.audits[:-1], last.model_copy(update=update))
+            assert not DocumentPipeline.worse(run.model_copy(update={"audits": audits}))
 
     def test_a_better_or_equal_latest_version_offers_no_earlier_one(self, tmp_path: Path) -> None:
         ledger = Ledger()
