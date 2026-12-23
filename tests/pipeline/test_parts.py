@@ -14,7 +14,7 @@ from agentswarm.pipeline.graph import DocumentPipeline
 from agentswarm.pipeline.page import PageRenderer
 from agentswarm.pipeline.policy import Policy
 from agentswarm.pipeline.run import AuditResult, DocumentRun, RunRequest
-from agentswarm.pipeline.stages import PageStage, ProjectStage, SourceStage, Stages
+from agentswarm.pipeline.stages import PageStage, ProjectStage, SourceStage, Stages, StandInStage
 from agentswarm.workspace.git import Git
 from tests.pipeline.test_graph import FakePage, FakeProject, FakeSources, Ledger
 
@@ -280,3 +280,9 @@ class TestDocumentRun:
         document.write_text("# Is abc Proved?\n\ntext\n")
         run = self.run("A long brief. With more.", tmp_path).model_copy(update={"document": document})
         assert run.headline == "Is abc Proved?"
+
+
+class TestStandInStage:
+    def test_the_stand_in_is_told_the_date(self, tmp_path: Path) -> None:
+        goal = StandInStage.goal(run(tmp_path).request)
+        assert f"Today is {SystemClock().now().date().isoformat()}" in goal

@@ -35,7 +35,7 @@ from agentswarm.llm.models import ChatModels
 from agentswarm.llm.workers import LangChainWorkers, Worker
 from agentswarm.pipeline.page import PageRenderer
 from agentswarm.pipeline.policy import Policy
-from agentswarm.pipeline.run import AuditResult, Choice, DocumentRun, Revision
+from agentswarm.pipeline.run import AuditResult, Choice, DocumentRun, Revision, RunRequest
 from agentswarm.project import Project, ProjectServices
 from agentswarm.teams.catalog import TeamCatalog
 from agentswarm.teams.revisions import UserRevisions
@@ -597,10 +597,19 @@ class StandInStage:
         return DocumentImport.models()[self.MODEL].model
 
     def answer(self, run: DocumentRun, pause: Pause) -> StandInReply:
-        goal = f"A document on: {run.request.topic}\nFor: {run.request.reader}"
-        goal += f"\nThe brief, in the owner's words: {run.request.goal}" if run.request.goal else ""
         worker = MeteredModel(Names.project(run), self.MODEL, calls=self.CALLS).worker()
-        return asyncio.run(StandIn(worker).answer(goal, pause, run.folder, SourceText()))
+        return asyncio.run(StandIn(worker).answer(self.goal(run.request), pause, run.folder, SourceText()))
+
+    @staticmethod
+    def goal(request: RunRequest) -> str:
+        """What the document is for, and the date: bans in force for three weeks passed as "not yet
+        applicable" with nobody at the pause told what day it was (ai-regulation-2, 2026-12-23)."""
+        goal = f"A document on: {request.topic}\nFor: {request.reader}"
+        goal += f"\nThe brief, in the owner's words: {request.goal}" if request.goal else ""
+        return (
+            f"{goal}\nToday is {SystemClock().now().date().isoformat()}: what the document says has "
+            "happened, applies or is still to come must be right on that day."
+        )
 
 
 class Stages:
