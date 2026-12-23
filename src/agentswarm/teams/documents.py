@@ -446,6 +446,18 @@ You are the writer of a document. Write or revise what `instruction.goal` asks f
                 self.SECTION, self.again(section, draft, assigned.section.title, too_long), SectionDraft
             )
             words = SectionLayout.words(draft)
+        if not section.current and words < self.KEEP * assigned.section.words:
+            # once: the section on when a law applies came as one sentence of its 274 words, and passed every
+            # check (ai-regulation-2, 2026-12-23)
+            too_short = (
+                f"The section has {words} words of the {assigned.section.words} planned: a stub. Write all "
+                "that it covers, from the sources; leave out only what they don't hold."
+            )
+            fuller = await worker.run(
+                self.SECTION, self.again(section, draft, assigned.section.title, too_short), SectionDraft
+            )
+            if words < SectionLayout.words(fuller) <= assigned.section.words * self.OVER:
+                draft, words = fuller, SectionLayout.words(fuller)
         before = len(SectionLayout.CITATION.sub("", "\n".join(section.current.splitlines()[1:])).split())
         if before and words < self.KEEP * min(before, assigned.section.words):
             return ExecutorReport(

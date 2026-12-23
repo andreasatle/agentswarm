@@ -53,7 +53,7 @@ class TestSectionWriter:
         )
         worker = FakeWorker([section])
         writer = Writer(worker, [], Harness.LADDER.lowest)
-        entry = OutlineEntry(title="Cause", covers="the joint", sources=("rogers-07", "missing"), words=300)
+        entry = OutlineEntry(title="Cause", covers="the joint", sources=("rogers-07", "missing"), words=10)
         request = SectionWriting(
             north_star="a report",
             instruction=Instruction(goal="Write sections/03-cause.md", must_fix=(), constraints=()),
@@ -83,7 +83,7 @@ class TestSectionWriter:
         worktree = h.repository.checkout_artifact(artifact)
         worktree.write("sources/rogers-07.md", "# Rogers, part 7\n\nThe O-rings lost resilience.\n")
         long = draft(said("word " * 20 + "end.", "rogers-07"))
-        short = draft(said("The joint failed.", "rogers-07"))
+        short = draft(said("The joint failed in the cold.", "rogers-07"))
         worker = FakeWorker([lambda _: long, lambda _: long, lambda _: short])  # the first rewrite ignores it
         entry = OutlineEntry(title="Cause", covers="the joint", sources=("rogers-07",), words=10)
         request = SectionWriting(
@@ -99,7 +99,32 @@ class TestSectionWriter:
             isinstance(again, SectionRequest) and "has 22 words; it may have at most 10" in again.must_fix[-1]
         )
         assert "Cut about 12 words" in again.must_fix[-1] and len(worker.calls) == 3
-        assert worktree.read("sections/03-cause.md") == "## Cause\n\nThe joint failed [@rogers-07].\n"
+        assert (
+            worktree.read("sections/03-cause.md")
+            == "## Cause\n\nThe joint failed in the cold [@rogers-07].\n"
+        )
+        worktree.remove()
+
+    async def test_a_first_draft_that_is_a_stub_is_asked_for_once_more(self, tmp_path: Path) -> None:
+        # the section on when a law applies came as one sentence of its 274 words (ai-regulation-2)
+        h = Harness(tmp_path)
+        artifact = h.create(task="Write sections/03-cause.md")
+        worktree = h.repository.checkout_artifact(artifact)
+        worktree.write("sources/rogers-07.md", "# Rogers, part 7\n\nThe O-rings lost resilience.\n")
+        full = draft(*[said("The joint failed in the cold that morning.", "rogers-07")] * 4)
+        worker = FakeWorker([section, lambda _: full])
+        entry = OutlineEntry(title="Cause", covers="the joint", sources=("rogers-07",), words=40)
+        request = SectionWriting(
+            north_star="a report",
+            instruction=Instruction(goal="Write sections/03-cause.md", must_fix=(), constraints=()),
+            files=(),
+            diff_summary="",
+            assignment=SectionAssigned(artifact=artifact.id, path="sections/03-cause.md", section=entry),
+        )
+        await Writer(worker, [], Harness.LADDER.lowest).work(worker, request, WorktreeToolbox(worktree, []))
+        again = worker.calls[1][1]
+        assert isinstance(again, SectionRequest) and "of the 40 planned: a stub" in again.must_fix[-1]
+        assert worktree.read("sections/03-cause.md").count("that morning") == 4
         worktree.remove()
 
     async def test_a_revision_that_loses_most_of_its_section_is_not_written(self, tmp_path: Path) -> None:
@@ -133,9 +158,7 @@ class TestPassages:
 
     @staticmethod
     def request(artifact: ArtifactId) -> SectionWriting:
-        entry = OutlineEntry(
-            title="Cause", covers="why the O-rings failed", sources=("rogers-07",), words=300
-        )
+        entry = OutlineEntry(title="Cause", covers="why the O-rings failed", sources=("rogers-07",), words=8)
         return SectionWriting(
             north_star="a report",
             instruction=Instruction(goal="Write sections/03-cause.md", must_fix=(), constraints=()),
@@ -194,7 +217,7 @@ class TestUnknownSources:
         worktree.write("sources/rogers-07.md", "# Rogers, part 7\n\nThe O-rings lost resilience.\n")
         wrong = draft(said("The joint failed.", "rogers-p123"))
         worker = FakeWorker([lambda _: wrong, section])
-        entry = OutlineEntry(title="Cause", covers="the joint", sources=("rogers-07",), words=300)
+        entry = OutlineEntry(title="Cause", covers="the joint", sources=("rogers-07",), words=10)
         request = SectionWriting(
             north_star="a report",
             instruction=Instruction(goal="Write sections/03-cause.md", must_fix=(), constraints=()),
