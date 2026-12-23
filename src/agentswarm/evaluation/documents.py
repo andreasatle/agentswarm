@@ -104,9 +104,12 @@ class SourceParts:
     """A long document cut into parts of about `size` words, so a writer reads only the parts its section
     needs (2026-10-17: writers given three reports of 100,000 words ran out of steps before writing a line).
     A PDF is cut at page breaks and each page is marked, so a citation can name its page; other text at blank
-    lines. A document that fits in one part stays whole."""
+    lines, and a paragraph too long for a part at the ends of its sentences: a PDF taken from the web comes as
+    one line, and 58,000 words of it as a single part, of which the audit saw the first tenth and called the
+    rest unsupported (ai-regulation-2, 2026-12-23). A document that fits in one part stays whole."""
 
     SIZE: ClassVar[int] = 4000
+    SENTENCE: ClassVar[re.Pattern[str]] = re.compile(r"(?<=[.!?;:])\s+|\n")
 
     @classmethod
     def split(cls, name: str, title: str, text: str, size: int | None = None) -> list[tuple[str, str]]:
@@ -118,7 +121,7 @@ class SourceParts:
         if len(pages) > 1:
             return cls.pages(name, title, pages, size)
         chunks: list[list[str]] = [[]]
-        for paragraph in re.split(r"\n\s*\n", text):
+        for paragraph in (piece for p in re.split(r"\n\s*\n", text) for piece in cls.pieces(p, size)):
             if chunks[-1] and sum(len(p.split()) for p in chunks[-1]) + len(paragraph.split()) > size:
                 chunks.append([])
             chunks[-1].append(paragraph.strip())
@@ -127,6 +130,22 @@ class SourceParts:
             (f"{name}-{n:02d}", f"# {title}, part {n} of {total}\n\n" + "\n\n".join(c) + "\n")
             for n, c in enumerate(chunks, 1)
         ]
+
+    @classmethod
+    def pieces(cls, paragraph: str, size: int) -> list[str]:
+        """A paragraph whole if it fits in a part, else cut at sentence ends (a run of words without any, at
+        `size` words)."""
+        if len(paragraph.split()) <= size:
+            return [paragraph]
+        pieces: list[list[str]] = [[]]
+        for sentence in cls.SENTENCE.split(paragraph):
+            words = sentence.split()
+            for at in range(0, len(words), size):
+                run = words[at : at + size]
+                if pieces[-1] and len(pieces[-1]) + len(run) > size:
+                    pieces.append([])
+                pieces[-1].extend(run)
+        return [" ".join(p) for p in pieces if p]
 
     @staticmethod
     def pages(name: str, title: str, pages: Sequence[str], size: int) -> list[tuple[str, str]]:

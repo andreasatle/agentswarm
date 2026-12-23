@@ -120,6 +120,19 @@ class TestSourceParts:
             ("notes-03", "# Notes, part 3 of 3"),
         ]
 
+    def test_a_paragraph_too_long_for_a_part_is_cut_at_sentence_ends(self) -> None:
+        # a PDF from the web is one line: 58,000 words came as one part (ai-regulation-2, 2026-12-23)
+        parts = SourceParts.split("report", "Report", "A b c. D e f. G h. " + "x " * 9, size=6)
+        assert [t.split("\n\n", 1)[1].strip() for _, t in parts] == [
+            "A b c. D e f.",
+            "G h.",
+            "x x x x x x",
+            "x x x",
+        ]
+        report = ("The rule applies to every provider. " * 9000).strip()
+        parts = SourceParts.split("report", "Report", report)
+        assert len(parts) > 12 and all(len(t.split()) < SourceParts.SIZE + 20 for _, t in parts)
+
     def test_a_short_document_stays_whole(self) -> None:
         assert SourceParts.split("memo", "Memo", "short text") == [("memo", "# Memo\n\nshort text\n")]
 

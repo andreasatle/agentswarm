@@ -150,7 +150,7 @@ class TestGuideCheck:
             assert (self.check(tmp_path / f"out{cap}" / "seed", {"01-tags.md": text}) == []) == fits
 
     def test_uncited_unknown_and_long_text_is_reported(self, qasper: Path, tmp_path: Path) -> None:
-        GuideImport(qasper, ["1909.00001"], "tagging", tmp_path / "out", words=10).write()
+        GuideImport(qasper, ["1909.00001"], "tagging", tmp_path / "out", words=9).write()
         problems = self.check(
             tmp_path / "out" / "seed",
             {
@@ -160,7 +160,7 @@ class TestGuideCheck:
         )
         assert any("01-a.md: cites no source" in p for p in problems)
         assert any("[@nowhere] names no file" in p for p in problems)
-        assert any("13 words; the brief asks for about 10, at most 12" in p for p in problems)
+        assert any("13 words; the brief asks for about 9, at most 12" in p for p in problems)
 
     def test_a_guide_somewhat_over_its_length_passes(self, qasper: Path, tmp_path: Path) -> None:
         GuideImport(qasper, ["1909.00001"], "tagging", tmp_path / "out", words=10).write()

@@ -124,7 +124,9 @@ class GuideImport:
     QUESTIONS: ClassVar[str] = "questions.json"
     # The length is a target (the user, 2026-11-17): the check fails a guide only this far past it. A hard cap
     # made a strong model trim a 2,150-word guide eleven times to land at 2,001-2,025 ($0.74, benchmark r2).
-    SLACK: ClassVar[float] = 1.2
+    # Each section is held near its own share, so this only stops a runaway: at 1.2 a finished timeline was
+    # refused three times for 10-60 words of 4,800 and a one-sentence stub kept (ai-regulation-2, 2026-12-23)
+    SLACK: ClassVar[float] = 1.35
     # What the guide is for. The hidden questions are practitioners' (data, baselines, metrics, numbers),
     # so the exam matches the reference brief; a newcomer's guide spends its words on explanations they don't
     # ask about (2026-10-16: two review arms doubled such a guide, and no question was gained).
