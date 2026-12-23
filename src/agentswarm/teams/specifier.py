@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentswarm.board.artifacts import ArtifactFactory
 from agentswarm.board.blackboard import Blackboard
+from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import BriefConfig, LevelLadder, SpecifyConfig
 from agentswarm.core.domain import (
     Briefed,
@@ -234,6 +235,7 @@ class SourceSummary(Frozen):
 class BriefRequest(Frozen):
     """The payload a briefer receives."""
 
+    today: str  # the date (YYYY-MM-DD)
     goal: str
     sources: tuple[SourceSummary, ...]
     words: int  # the document's length cap
@@ -306,7 +308,9 @@ document against your brief.
   that hold what it covers, at most six (some 24,000 words), not every part of a long document.
 - Every document should be used somewhere; leave one out only if the goal makes it irrelevant.
 - Give each source document's reference (authors, title, year, venue, and the short in-text form), from the
-  opening of its first part, where the title page is. Only what that page shows: leave out what it doesn't."""
+  opening of its first part, where the title page is. Only what that page shows: leave out what it doesn't.
+- `today` is the date: what has happened or applies by then is not still to come, whatever an earlier source
+  says."""
     RULES = """\
 ## Rules
 
@@ -361,7 +365,10 @@ without its extension. The sources are the only source of facts.
                 for path in sorted(level.files())
                 if path.startswith(folder) and path.endswith(".md")
             )
-            request = BriefRequest(goal=self._config.goal, sources=sources, words=self._config.words)
+            today = SystemClock().now().date().isoformat()
+            request = BriefRequest(
+                today=today, goal=self._config.goal, sources=sources, words=self._config.words
+            )
             try:
                 draft = await self._worker.run(self.INSTRUCTIONS, request, BriefDraft)
             except WorkerError as error:

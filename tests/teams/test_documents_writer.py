@@ -2,6 +2,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from agentswarm.core.clock import SystemClock
 from agentswarm.core.domain import ArtifactId, Instruction, OutlineEntry, SectionAssigned
 from agentswarm.gating.samples import MarkdownBlocks
 from agentswarm.llm.workers import FakeWorker, Toolbox
@@ -71,6 +72,8 @@ class TestSectionWriter:
         assert [p.name for p in sent.sources] == ["rogers-07"]  # a source that isn't there is left out
         assert "below 53 F" in sent.sources[0].text and sent.brief.startswith("# The brief")
         assert sent.task == "Write sections/03-cause.md"
+        # a directive that applied since two weeks was written up as "not yet applicable" (ai-regulation-2)
+        assert sent.today == SystemClock().now().date().isoformat()
         assert len(worker.calls) == 1  # one answer, no tool loop
         worktree.remove()
 

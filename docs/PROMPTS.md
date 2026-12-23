@@ -1844,7 +1844,7 @@ class OpenQuestion(Frozen):
 
 ### Writer
 
-`agentswarm.teams.documents.Writer` Version `412350486e53`.
+`agentswarm.teams.documents.Writer` Version `741545f0248f`.
 
 ```text
 You write one section of a document. The data holds the document's brief (who it is for, what it must do,
@@ -1857,7 +1857,12 @@ full text of the sources it draws on: the only source of facts.
 - Serve the brief's reader: what the section covers, specifically, with the facts and numbers that matter.
 - Each sentence is one whole sentence. Give the sources its facts come from in its `cites`, by their names
   in the data exactly, with the page where a source marks its pages ([page 121]); never write a citation into
-  the text. State only what a source says.
+  the text. State only what a source says, and cite the part whose own text says it, not one that only
+  mentions the subject or lists it in a table of contents.
+- A cited sentence says only what its source says: a caveat, a status or a remark of your own ("not a
+  statute", "binds only the parties") goes in a sentence of its own, with no citation, or is left out.
+- `today` is the date the reader reads this: whether something has happened, applies or is still to come
+  follows from it and the source's date, not from how the source, written earlier, put it.
 - Write mathematics in LaTeX: inline as $...$ within a sentence, a displayed formula as an equation block.
   The sources come from PDFs, so their formulas may be garbled: reconstruct the formula in the paper's own
   notation, define every symbol, and cite where it appears in the sentence that introduces it.
@@ -1873,6 +1878,7 @@ full text of the sources it draws on: the only source of facts.
 ```text
 <data>
 {
+  "today": "<the date, YYYY-MM-DD>",
   "brief": "# The brief: Challenger for engineers\n\n## Audience\n\nPracticing engineers ...",
   "task": "Write section 3, The technical cause, of the outline in docs/brief.md.",
   "file": "sections/03-the-technical-cause.md",
@@ -1897,6 +1903,7 @@ full text of the sources it draws on: the only source of facts.
 class SectionRequest(Frozen):
     """The payload a section writer receives: everything it needs, read by plain code."""
 
+    today: str  # the date (YYYY-MM-DD): a law that applied since two weeks was written up as still to come
     brief: str  # who the document is for, what it must do, its rules
     task: str  # what to do: write the section of the outline, or revise it for a reviewer's finding
     file: str  # the section's file
@@ -2270,7 +2277,7 @@ class Code(Frozen):
 
 ### Writer
 
-`agentswarm.teams.documents.Writer` Version `3feb73a3bc05`.
+`agentswarm.teams.documents.Writer` Version `7e29ca674a10`.
 
 ```text
 You write one section of a document. The data holds the document's brief (who it is for, what it must do,
@@ -2283,7 +2290,12 @@ full text of the sources it draws on: the only source of facts.
 - Serve the brief's reader: what the section covers, specifically, with the facts and numbers that matter.
 - Each sentence is one whole sentence. Give the sources its facts come from in its `cites`, by their names
   in the data exactly, with the page where a source marks its pages ([page 121]); never write a citation into
-  the text. State only what a source says.
+  the text. State only what a source says, and cite the part whose own text says it, not one that only
+  mentions the subject or lists it in a table of contents.
+- A cited sentence says only what its source says: a caveat, a status or a remark of your own ("not a
+  statute", "binds only the parties") goes in a sentence of its own, with no citation, or is left out.
+- `today` is the date the reader reads this: whether something has happened, applies or is still to come
+  follows from it and the source's date, not from how the source, written earlier, put it.
 - Write mathematics in LaTeX: inline as $...$ within a sentence, a displayed formula as an equation block.
   The sources come from PDFs, so their formulas may be garbled: reconstruct the formula in the paper's own
   notation, define every symbol, and cite where it appears in the sentence that introduces it.
@@ -2302,6 +2314,7 @@ full text of the sources it draws on: the only source of facts.
 ```text
 <data>
 {
+  "today": "<the date, YYYY-MM-DD>",
   "brief": "# The brief: Challenger for engineers\n\n## Audience\n\nPracticing engineers ...",
   "task": "Write section 3, The technical cause, of the outline in docs/brief.md.",
   "file": "sections/03-the-technical-cause.md",
@@ -2326,6 +2339,7 @@ full text of the sources it draws on: the only source of facts.
 class SectionRequest(Frozen):
     """The payload a section writer receives: everything it needs, read by plain code."""
 
+    today: str  # the date (YYYY-MM-DD): a law that applied since two weeks was written up as still to come
     brief: str  # who the document is for, what it must do, its rules
     task: str  # what to do: write the section of the outline, or revise it for a reviewer's finding
     file: str  # the section's file
@@ -4098,7 +4112,7 @@ Then, when the plan listed threads, the search goes on until they are covered (2
 
 ### Briefer
 
-`agentswarm.teams.specifier.Briefer`: A document's specifier: drafts its brief and outline from the user's goal and the sources, commits the brief, pauses for the user to read and edit it (if `approve`), then starts one writing task per section of the outline. Sections of a known size, each from named sources, rather than one task for the whole document: one writer reading ten papers ran out of steps twice (2026-10-17). Version `b1e6afbf5483`.
+`agentswarm.teams.specifier.Briefer`: A document's specifier: drafts its brief and outline from the user's goal and the sources, commits the brief, pauses for the user to read and edit it (if `approve`), then starts one writing task per section of the outline. Sections of a known size, each from named sources, rather than one task for the whole document: one writer reading ten papers ran out of steps twice (2026-10-17). Version `1d691948e73a`.
 
 ```text
 You plan a document from the user's goal and the sources listed in the data, before anything is written.
@@ -4117,6 +4131,8 @@ document against your brief.
 - Every document should be used somewhere; leave one out only if the goal makes it irrelevant.
 - Give each source document's reference (authors, title, year, venue, and the short in-text form), from the
   opening of its first part, where the title page is. Only what that page shows: leave out what it doesn't.
+- `today` is the date: what has happened or applies by then is not still to come, whatever an earlier source
+  says.
 ```
 
 ### User message (sample)
@@ -4124,6 +4140,7 @@ document against your brief.
 ```text
 <data>
 {
+  "today": "<the date, YYYY-MM-DD>",
   "goal": "A summary of these reports for managers.",
   "sources": [
     {
@@ -4150,6 +4167,7 @@ document against your brief.
 class BriefRequest(Frozen):
     """The payload a briefer receives."""
 
+    today: str  # the date (YYYY-MM-DD)
     goal: str
     sources: tuple[SourceSummary, ...]
     words: int  # the document's length cap

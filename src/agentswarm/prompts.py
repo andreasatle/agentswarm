@@ -343,6 +343,7 @@ class SampleData:
     @classmethod
     def brief(cls) -> BriefRequest:
         return BriefRequest(
+            today="<the date, YYYY-MM-DD>",
             goal="A summary of these reports for managers.",
             sources=(
                 SourceSummary(name="q3-report", title="Q3 Report", words=4200),
@@ -354,6 +355,7 @@ class SampleData:
     @classmethod
     def section(cls) -> SectionRequest:
         return SectionRequest(
+            today="<the date, YYYY-MM-DD>",
             brief="# The brief: Challenger for engineers\n\n## Audience\n\nPracticing engineers ...",
             task="Write section 3, The technical cause, of the outline in docs/brief.md.",
             file="sections/03-the-technical-cause.md",

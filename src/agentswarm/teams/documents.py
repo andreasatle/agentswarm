@@ -10,6 +10,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agentswarm.core.clock import SystemClock
 from agentswarm.core.domain import ArtifactContext, FindingKind, SectionAssigned, TeamName
 from agentswarm.llm.workers import Worker
 from agentswarm.retrieval.passages import PassageIndex
@@ -43,6 +44,7 @@ class SourcePart(Frozen):
 class SectionRequest(Frozen):
     """The payload a section writer receives: everything it needs, read by plain code."""
 
+    today: str  # the date (YYYY-MM-DD): a law that applied since two weeks was written up as still to come
     brief: str  # who the document is for, what it must do, its rules
     task: str  # what to do: write the section of the outline, or revise it for a reviewer's finding
     file: str  # the section's file
@@ -301,7 +303,12 @@ full text of the sources it draws on: the only source of facts.
 - Serve the brief's reader: what the section covers, specifically, with the facts and numbers that matter.
 - Each sentence is one whole sentence. Give the sources its facts come from in its `cites`, by their names
   in the data exactly, with the page where a source marks its pages ([page 121]); never write a citation into
-  the text. State only what a source says.
+  the text. State only what a source says, and cite the part whose own text says it, not one that only
+  mentions the subject or lists it in a table of contents.
+- A cited sentence says only what its source says: a caveat, a status or a remark of your own ("not a
+  statute", "binds only the parties") goes in a sentence of its own, with no citation, or is left out.
+- `today` is the date the reader reads this: whether something has happened, applies or is still to come
+  follows from it and the source's date, not from how the source, written earlier, put it.
 - Write mathematics in LaTeX: inline as $...$ within a sentence, a displayed formula as an equation block.
   The sources come from PDFs, so their formulas may be garbled: reconstruct the formula in the paper's own
   notation, define every symbol, and cite where it appears in the sentence that introduces it.
@@ -391,6 +398,7 @@ You are the writer of a document. Write or revise what `instruction.goal` asks f
                 )
             )
         section = SectionRequest(
+            today=SystemClock().now().date().isoformat(),
             brief=toolbox.text("docs/brief.md") or "",
             task=request.instruction.goal,
             file=assigned.path,
