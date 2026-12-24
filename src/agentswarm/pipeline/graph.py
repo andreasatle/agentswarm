@@ -784,7 +784,8 @@ class DocumentPipeline:
         ]
         text = (
             "instructions for the writers, one change a line: quote a passage in double quotes or name a "
-            "section's title to place it"
+            "section's title to place it. Double quotes hold only words copied from the document as they "
+            "stand there; wording you suggest goes without them"
             if question.instructions
             else "with search, at least one line: each a search, a few keywords or a work's exact title"
             if question.searches and Choice.SEARCH in offered
