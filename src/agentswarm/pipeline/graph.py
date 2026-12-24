@@ -386,6 +386,9 @@ class DocumentPipeline:
                     "A thread can ask for several things: compare each thing it and the brief name with the "
                     "sources. One that no source covers is a gap to search for, even when a source covers "
                     "the rest of its thread; a superseded draft where a final version exists is one too.",
+                    "A covered thread marked as weak evidence is worth one search at this pause when a "
+                    "stronger work exists: the full study behind an abstract or a summary, a later one, the "
+                    "primary source. Judge it by its evidence, not by its being covered.",
                     "Approve when the sources are on the topic and trustworthy enough for the reader.",
                     "Stop only when the sources are mostly off the topic or unusable (another language, "
                     "pages without content), so writing from them would waste the budget.",

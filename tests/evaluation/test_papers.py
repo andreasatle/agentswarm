@@ -15,6 +15,7 @@ from agentswarm.evaluation.papers import (
     Holes,
     OpenAlexSearch,
     OpenAlexWork,
+    Originals,
     PageMetadata,
     PaperFinder,
     PickedPaper,
@@ -1116,6 +1117,130 @@ class TestFollowUp:
             "Venice", "a visitor", 5, tmp_path
         )
         assert folder.answered == ()
+
+
+class TestWeakEvidence:
+    """A thread can be covered and rest on an abstract, one old study or a blog (ai-products, 2026-12-24)."""
+
+    async def test_a_covered_thread_on_weak_evidence_is_searched_for_once_more(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        weak = ThreadAnswer(
+            thread=1, file="author-2024-old.pdf", quote="Automation is misused.", weak="one study, 1997"
+        )
+        seen = ThreadAnswer(thread=2, file="author-2024-old.pdf", quote="Operators overrely on it.")
+        strong = ThreadAnswer(thread=1, file="author-2024-new.pdf", quote="Cognitive forcing reduced it.")
+        still = weak.model_copy(update={"known": ["The best-known study"]})
+        texts = {
+            "old": "Automation is misused. Operators overrely on it.",
+            "new": "Cognitive forcing reduced it.",
+        }
+        for last, answered in ((strong, "author-2024-new.pdf"), (still, "author-2024-old.pdf")):
+            asked.clear()
+            coverage = [Coverage(threads=[still, seen]), Coverage(threads=[last, seen])]
+            worker, picks = TestFollowUp().worker(coverage, asked)
+            search = TextSearch(
+                {"vaporetto": [paper("old", "Old")]}, texts, {"The best-known study": paper("new", "New")}
+            )
+            folder = await PaperFinder(worker, search, reader=FakeReader()).find("T", "k", 5, tmp_path)
+            assert [t.number for t in picks[1].threads] == [1] and len(asked) == 2  # once, never again
+            assert folder.progress == (2, 2) and folder.answered[0].file == answered
+            assert ("**Weak evidence: one study, 1997.**" in folder.render()) == (last is still)
+            assert "(only 7 words" in folder.render()
+
+
+class TestOriginals:
+    LONG: ClassVar[str] = "word " * 700
+
+    class Web(Answering):
+        """A web search whose PDFs and pages are these texts, by address."""
+
+        def __init__(self, links: tuple[str, ...], texts: dict[str, str], pages: list[Candidate]) -> None:
+            super().__init__({})
+            self._links, self._texts, self._pages = links, texts, pages
+
+        def pdfs(self, title: str) -> tuple[str, ...]:
+            return self._links
+
+        def search(self, query: str, limit: int) -> list[Candidate]:
+            return self._pages
+
+        def download(self, paper: Candidate, path: Path) -> None:
+            text = self._texts.get(paper.pdfs[0] if paper.pdfs else paper.page)
+            if text is None:
+                raise OSError("403")
+            path.write_text(text)
+
+    class Records:
+        def __init__(self, *known: Candidate) -> None:
+            self._known = known
+
+        def numbered(self, id: str) -> Candidate | None:
+            return next((c for c in self._known if c.id == id), None)
+
+        def catalogued(self, title: str) -> Candidate | None:
+            return next((c for c in self._known if c.title == title), None)
+
+    def originals(
+        self,
+        *known: Candidate,
+        links: tuple[str, ...] = (),
+        texts: dict[str, str] | None = None,
+        pages: list[Candidate] | None = None,
+    ) -> Originals:
+        records = self.Records(*known)
+        return Originals(records, records, self.Web(links, texts or {}, pages or []), FakeReader())
+
+    def test_a_blogs_summary_gives_way_to_the_paper_it_links_to_and_names(self, tmp_path: Path) -> None:
+        study = paper("2611.33050", "Worth the Wait? Streaming and Judgments").model_copy(
+            update={"pdfs": ("https://arxiv.org/pdf/2611.33050",)}
+        )
+        other = paper("2001.08361", "Scaling Laws").model_copy(update={"pdfs": ("https://x.org/s",)})
+        blog = paper("web:b", "How Streaming Affects Ratings").model_copy(
+            update={"site": "b.com", "kind": "txt"}
+        )
+        text = "Summary of Worth the Wait? Streaming and Judgments (https://arxiv.org/abs/2611.33050v1)."
+        (tmp_path / "b.txt").write_text(f"{text} See https://arxiv.org/abs/2001.08361 too.")
+        found = self.originals(study, other, texts={study.pdfs[0]: f"{study.title}\n{self.LONG}"})
+        better = found.of(blog, tmp_path, "b.txt")
+        assert better is not None and better[0] == study and (tmp_path / better[1]).is_file()
+        (tmp_path / "b.txt").write_text(f"{text} {self.LONG}")
+        assert found.of(blog, tmp_path, "b.txt") is None  # long enough itself
+
+    def test_a_poster_or_an_abstract_gives_way_only_to_the_longer_text_of_that_work(
+        self, tmp_path: Path
+    ) -> None:
+        work = paper("W1", "Guidelines for Human-AI Interaction").model_copy(update={"pdfs": ("poster",)})
+        (tmp_path / "p.pdf").write_text("Guidelines for Human-AI Interaction: the poster.")
+        texts = {
+            "poster": "Guidelines for Human-AI Interaction: the poster.",
+            "citing": f"Other\n{self.LONG}",
+        }
+        assert self.originals(links=("citing",), texts=texts).of(work, tmp_path, "p.pdf") is None
+        assert [p.name for p in tmp_path.iterdir()] == ["p.pdf"]  # what was tried is cleared away
+        texts["whole"] = f"{work.title}\n{self.LONG}"
+        better = self.originals(links=("citing", "whole"), texts=texts).of(work, tmp_path, "p.pdf")
+        assert better is not None and better[0].pdfs == ("whole",)
+        page = paper("web:c", work.title).model_copy(update={"site": "policycommons.net"})
+        again = self.originals(work, links=("whole",), texts=texts).of(page, tmp_path, "p.pdf")
+        assert again is not None and again[0].site == ""  # the work's own record, not the page's
+
+    async def test_a_refused_paper_is_read_from_a_page_that_has_it_under_its_own_record(
+        self, tmp_path: Path
+    ) -> None:
+        review = paper("broken", "Automation bias: a systematic review")
+        page = paper("web:pmc", "Automation bias: a systematic review - PMC").model_copy(
+            update={"page": "https://pmc.gov/1", "site": "pmc.gov"}
+        )
+        texts = {page.page: "Automation bias\n\nThe abstract."}
+        find = PaperFinder(
+            ScriptedWorker({}),
+            FakeSearch({}),
+            reader=FakeReader(),
+            originals=self.originals(texts=texts, pages=[page]),
+        )
+        (kept,) = await find.download([Found(paper=review, why="w", file=None)], tmp_path)
+        assert kept.file is not None and kept.words == 4 and kept.paper.authors == review.authors
+        assert kept.paper.page == page.page and kept.paper.reference("r").venue == ""
 
 
 class TestCoverageKept:

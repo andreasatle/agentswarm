@@ -12,6 +12,7 @@ keeps only works with an open PDF); those the user adds by hand.
 import asyncio
 import contextlib
 import html
+import itertools
 import json
 import math
 import os
@@ -24,7 +25,7 @@ import unicodedata
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Protocol, cast
@@ -1237,6 +1238,100 @@ class WiderTitles:
         return self._from.get(paper.id, self._own).described(paper)
 
 
+class Originals:
+    """The work itself where a search kept a stand-in for it, or nothing: a blog's summary of a paper, a
+    catalogue's page with only the abstract, a poster under the paper's name, a publisher that refused the
+    download. In ai-products (2026-12-24) all four came up, and Claude found the works by hand: the streaming
+    study a blog linked to, the automation bias review on PubMed Central. Plain code: a text is taken for the
+    work only when the work's title stands at its start, and in place of another only when it is longer."""
+
+    THIN: ClassVar[int] = 600  # words: a shorter text is a summary, an abstract or a poster, not a work
+    LONGER: ClassVar[int] = 2  # times the words of the text it takes the place of
+    TRIED: ClassVar[int] = 5  # texts fetched for one work at most
+    ARXIV_LINK: ClassVar[re.Pattern[str]] = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})")
+
+    def __init__(
+        self,
+        arxiv: Numbered,
+        catalogue: Catalogue,
+        web: TavilySearch | None,
+        reader: "TextReader",
+    ) -> None:
+        self._arxiv = arxiv
+        self._catalogue = catalogue
+        self._web = web  # None: no web search's key is set
+        self._reader = reader
+        self._fetching = web or Fetching()
+
+    def of(self, paper: Candidate, out: Path, file: str | None) -> tuple[Candidate, str] | None:
+        """The work and its file in `out`; None when the paper's own text will do, or nothing better is
+        found. `file`: the paper's file, None when it couldn't be downloaded."""
+        text = self.text(out / file) if file is not None else ""
+        words = len(text.split())
+        if words >= self.THIN:
+            return None
+        for work in itertools.islice(self.candidates(paper, text, file is None), self.TRIED):
+            path = out / work.download_name
+            if path.exists():  # another source of this run, or the thin text itself
+                path = path.with_stem(f"{path.stem}-whole")
+            try:
+                self._fetching.download(work, path)
+            except (OSError, ValueError):
+                continue
+            found = self.text(path)
+            named = work.kind == "txt" or self.opens(work.title, found)  # a page: known by its own title
+            if named and len(found.split()) > max(words * self.LONGER, 1):
+                return work, path.name
+            path.unlink(missing_ok=True)
+        return None
+
+    def candidates(self, paper: Candidate, text: str, refused: bool) -> Iterator[Candidate]:
+        """The works a thin text stands for, one link each: the arXiv papers it links to and names, then the
+        paper itself wherever the catalogue or the web has it (`refused`: its own links were tried)."""
+        for id in dict.fromkeys(self.ARXIV_LINK.findall(text)):
+            linked = self.quietly(lambda id=id: self._arxiv.numbered(id))
+            if linked is not None and ReadingFolder.letters(linked.title) in ReadingFolder.letters(text):
+                yield linked
+        record = paper if not paper.site else self.quietly(lambda: self._catalogue.catalogued(paper.title))
+        if record is None:  # a page of its own, short as it is
+            return
+        web = self._web
+        found = self.quietly(lambda: web.pdfs(record.title)) if web is not None else None
+        own = () if refused and record is paper else record.pdfs
+        for link in dict.fromkeys((*own, *(found or ()))):
+            yield record.model_copy(update={"pdfs": (link,), "kind": "pdf"})
+        pages = self.quietly(lambda: web.search(record.title, self.TRIED)) if web is not None else None
+        wanted = Fetching.words(record.title)
+        for page in pages or ():
+            if Fetching.words(page.title)[: len(wanted)] == wanted and page.page != paper.page:
+                # its text, under the record's names: the page is where it was read
+                yield record.model_copy(update={"pdfs": (), "kind": "txt", "page": page.page, "id": page.id})
+
+    @staticmethod
+    def quietly[T](lookup: Callable[[], T]) -> T | None:
+        """What a service answers; None when it is down or refuses."""
+        try:
+            return lookup()
+        except (OSError, ValueError):
+            return None
+
+    def text(self, path: Path) -> str:
+        try:
+            return self._reader.read(path)
+        except (OSError, RuntimeError):
+            return ""
+
+    @staticmethod
+    def opens(title: str, text: str) -> bool:
+        """Whether the title stands at the text's start, whole or most of its words."""
+        start = text[: ReadingFolder.OPENING]
+        words = set(re.findall(r"[a-z0-9]+", start.lower()))
+        return (
+            ReadingFolder.letters(title) in ReadingFolder.letters(start)
+            or ReadingFolder.covered(title, words) >= ReadingFolder.COVERED
+        )
+
+
 class PaperSource(StrEnum):
     OPENALEX = "openalex"  # every field
     ARXIV = "arxiv"  # machine learning, physics, maths: every paper open
@@ -1260,6 +1355,12 @@ class PaperSource(StrEnum):
             case PaperSource.WEB:
                 web = TavilySearch(OpenAlexSearch(), papers=(ArxivSearch(), OpenAlexSearch()))
                 return WiderTitles(web, (), OpenAlexSearch(), web)
+
+    def originals(self, reader: "TextReader") -> Originals | None:
+        """What looks for a thin source's original; none for Wikipedia, whose articles are the source."""
+        if self is PaperSource.WIKIPEDIA:
+            return None
+        return Originals(ArxivSearch(), OpenAlexSearch(), self.pdf_finder(), reader)
 
     @staticmethod
     def pdf_finder() -> TavilySearch | None:
@@ -1338,6 +1439,7 @@ class Found(Frozen):
     why: str
     covers: str = ""  # the thread of the request it was picked for
     file: str | None  # its file in the folder; None: not there yet (the download failed)
+    words: int | None = None  # its text's length as downloaded; None: not known
     removed: str | None = None  # the file the user removed it as, at the sources pause (put back by name)
 
 
@@ -1347,6 +1449,8 @@ class SourceExcerpt(Frozen):
 
     file: str
     title: str
+    year: int | None  # None: no date
+    words: int  # its whole length: a few hundred are an abstract or a summary, not the work
     text: str
 
 
@@ -1456,14 +1560,21 @@ class ThreadAnswer(Frozen):
     thread: int = Field(description="the thread's number, exactly as given")
     file: str | None = Field(default=None, description="the source that answers it; empty when none does")
     quote: str = Field(default="", description="the passage of that source that answers it, copied verbatim")
+    weak: str = Field(
+        default="",
+        description="when a source answers it, but on weak evidence: why, in a few words ('only the "
+        "abstract', 'one study from 1997', 'a vendor's blog'); empty when the evidence is strong",
+    )
     queries: list[str] = Field(
         default_factory=list,
-        description="when no source answers it: one or two short, narrower queries that would find one",
+        description="when no source answers it, or only on weak evidence: one or two short, narrower queries "
+        "that would find one that does",
     )
     known: list[str] = Field(
         default_factory=list,
-        description="when no source answers it: the exact titles of up to two well-known papers or articles "
-        "that answer it and that you are sure exist (each is looked up)",
+        description="when no source answers it, or only on weak evidence: the exact titles of up to two "
+        "well-known papers or articles that answer it, not among the sources, that you are sure exist (each "
+        "is looked up)",
     )
 
 
@@ -1479,6 +1590,9 @@ class FollowUp(Frozen):
     queries: tuple[str, ...] = ()
     known: tuple[str, ...] = ()  # titles looked up before the queries are searched
 
+    def also(self, other: "FollowUp") -> "FollowUp":
+        return FollowUp(queries=(*self.queries, *other.queries), known=(*self.known, *other.known))
+
 
 class CoveredThread(Frozen):
     """A thread a source answers, with the passage that shows it (checked to be in the source)."""
@@ -1486,6 +1600,7 @@ class CoveredThread(Frozen):
     thread: str
     file: str
     quote: str
+    weak: str = ""  # why its evidence is weak, in the check's words; empty: strong
 
 
 class SearchRound(Frozen):
@@ -1625,7 +1740,9 @@ class ReadingFolder(Frozen):
                 state = "**removed by you**"
             standing = f" ({f.paper.standing})" if f.paper.standing else ""
             year = f.paper.year or "n.d."  # a page with no date
-            lines.append(f"{n}. **{f.paper.title}** ({authors}, {year}), {where}{standing}: {state}.")
+            short = f.file is not None and f.words is not None and f.words < Originals.THIN
+            size = f" (only {f.words} words: a summary or an abstract)" if short else ""
+            lines.append(f"{n}. **{f.paper.title}** ({authors}, {year}), {where}{standing}: {state}{size}.")
             lines.append(f"   {f.why}" + (f" Covers: {f.covers}" if f.covers else ""))
         if self.progress:  # checked against the sources' text: covered only with a quoted passage
             rounds = len(self.progress) - 1
@@ -1633,7 +1750,11 @@ class ReadingFolder(Frozen):
             later = f", {self.progress[-1]} after {rounds} more round{plural}" if rounds else ""
             first = f"{self.progress[0]} of {len(self.threads)} after the first search"
             lines += ["", f"**Threads covered by a quoted passage:** {first}{later}."]
-            lines += [f'- {c.thread}: `{c.file}`, "{c.quote}"' for c in self.answered]
+            lines += [
+                f'- {c.thread}: `{c.file}`, "{c.quote}"'
+                + (f" **Weak evidence: {c.weak}.**" if c.weak else "")
+                for c in self.answered
+            ]
             uncovered = [t for t in self.threads if all(c.thread != t for c in self.answered)]
         else:
             uncovered = [t for t in self.threads if all(f.covers != t for f in self.papers)]
@@ -1705,7 +1826,14 @@ answer it: then say no source answers it. When none does, write one or two short
 than a first search, that would find a source that does, and the exact titles of well-known works that
 answer it, if you are sure of them: papers and articles, and for recent events and practice the primary
 source itself (the organization's own report, results page, standard or advisory, its title as published).
-Search ranks by matching words, so a thread's canonical work is often found only by its title."""
+Search ranks by matching words, so a thread's canonical work is often found only by its title.
+
+A thread can be answered and still rest on weak evidence: on an abstract or someone's summary where the work
+itself exists, on one old study where the question is about today, or on a blog or a seller's page where
+studies or the primary source exist. Then name the source and passage all the same, say in a few words why it
+is weak, and write the queries and titles that would find the stronger source. Most threads a full study, an
+official text or the makers' own documentation answers are not weak: don't ask for more where it wouldn't
+change what the document can say."""
 
     QUERIES = 5
     PER_QUERY = 8
@@ -1742,7 +1870,9 @@ Search ranks by matching words, so a thread's canonical work is often found only
         *,
         reader: TextReader,
         threads: Sequence[str] = (),
+        originals: Originals | None = None,
     ) -> None:
+        self._originals = originals  # what finds the work behind a thin or refused source; None: not looked
         self._given = tuple(threads)  # the questions the user approved; the plan lists its own when none
         self._brief = brief  # the user's own brief: the plan and the picks cover all of it
         self._worker = worker
@@ -1751,6 +1881,8 @@ Search ranks by matching words, so a thread's canonical work is often found only
         self._queries = queries or self.QUERIES
         self._found: dict[str, Candidate] = {}  # every candidate as found, PDF links included
         self._threads: tuple[str, ...] = ()  # the threads the query plan listed, for the picker to cover
+        self._stronger: dict[str, FollowUp] = {}  # what would answer a thread on stronger evidence
+        self._held: set[str] = set()  # the titles of the works downloaded, in letters only
 
     async def plan(self, topic: str, know: str) -> SearchQueries:
         """The threads the document must cover, and the queries and known titles that search for them."""
@@ -1876,7 +2008,7 @@ Search ranks by matching words, so a thread's canonical work is often found only
                     texts[found.file] = await asyncio.to_thread(self._reader.read, out / found.file)
                 except (OSError, RuntimeError):  # a file that gives no text answers nothing
                     continue
-        titles = {f.file: f.paper.title for f in picked}
+        papers = {f.file: f.paper for f in picked}
         still = [t for t in self._threads if t not in done] or list(self._threads)
         excerpt = ThreadExcerpt(self.EXCERPT)
         request = CoverageRequest(
@@ -1885,7 +2017,13 @@ Search ranks by matching words, so a thread's canonical work is often found only
             brief=self._brief,
             threads=self.numbered(),
             sources=tuple(
-                SourceExcerpt(file=file, title=titles[file], text=excerpt.excerpt(text, still))
+                SourceExcerpt(
+                    file=file,
+                    title=papers[file].title,
+                    year=papers[file].year or None,
+                    words=len(text.split()),
+                    text=excerpt.excerpt(text, still),
+                )
                 for file, text in texts.items()
             ),
         )
@@ -1903,7 +2041,14 @@ Search ranks by matching words, so a thread's canonical work is often found only
                 and len(self.LINK.sub("", quote).strip(" .,;:-[]()")) >= self.MIN_QUOTE
                 and quote in " ".join(texts[answer.file].split())
             ):
-                covered.append(CoveredThread(thread=question, file=answer.file, quote=quote))
+                weak = " ".join(answer.weak.split())
+                covered.append(CoveredThread(thread=question, file=answer.file, quote=quote, weak=weak))
+                self._stronger.pop(question, None)
+                if weak:
+                    self._stronger[question] = FollowUp(
+                        queries=tuple(answer.queries[: self.PER_GAP]),
+                        known=tuple(answer.known[: self.PER_GAP]),
+                    )
             else:
                 queries += answer.queries[: self.PER_GAP]
                 known += answer.known[: self.PER_GAP]
@@ -1917,14 +2062,37 @@ Search ranks by matching words, so a thread's canonical work is often found only
             try:
                 await asyncio.to_thread(self._search.download, found.paper, out / found.paper.download_name)
             except OSError:
-                done.append(found)  # the user fetches it by hand
+                done.append(await self.whole(found, out))  # else the user fetches it by hand
                 continue
             described = await asyncio.to_thread(self._search.described, found.paper)
             file = out / found.paper.download_name
             if described.kind == "txt":  # below its title and address, as TavilySearch.download writes it
                 described = WebPage.retitled(described, file.read_text().partition("\n\n")[2])
-            done.append(found.model_copy(update={"paper": described, "file": file.name}))
+            found = found.model_copy(update={"paper": described, "file": file.name})
+            done.append(await self.whole(found, out))
         return done
+
+    async def whole(self, found: Found, out: Path) -> Found:
+        """The source with the length of its text, or the work itself in its place when the source is thin
+        or was refused and the work is found elsewhere (unless the run holds that work already)."""
+        if self._originals is not None:
+            better = await asyncio.to_thread(self._originals.of, found.paper, out, found.file)
+            if better is not None:
+                work, file = better
+                if ReadingFolder.letters(work.title) in self._held:
+                    (out / file).unlink(missing_ok=True)
+                else:
+                    if found.file is not None:
+                        (out / found.file).unlink(missing_ok=True)
+                    found = found.model_copy(update={"paper": work, "file": file})
+        if found.file is None:
+            return found
+        self._held.add(ReadingFolder.letters(found.paper.title))
+        try:
+            text = await asyncio.to_thread(self._reader.read, out / found.file)
+        except (OSError, RuntimeError):
+            return found
+        return found.model_copy(update={"words": len(text.split())})
 
     async def find(self, topic: str, know: str, papers: int, out: Path) -> ReadingFolder:
         """Searches, picks and downloads into `out`, searches on for the threads not yet covered, and writes
@@ -1935,15 +2103,23 @@ Search ranks by matching words, so a thread's canonical work is often found only
         covered: tuple[CoveredThread, ...] = ()
         progress: list[int] = []
         rounds: list[SearchRound] = []
+        strengthened: set[str] = set()  # threads on weak evidence, searched for once more
         for round in range(self.ROUNDS + 1) if self._threads else ():
-            checked, follow = await self.check(topic, know, picked, out, [c.thread for c in covered])
+            strong = [c.thread for c in covered if not c.weak]
+            checked, follow = await self.check(topic, know, picked, out, strong)
             covered = self.kept(covered, checked)
             progress.append(len(covered))
             stalled = len(progress) > self.STALLED and progress[-1] <= progress[-1 - self.STALLED]
-            if len(covered) == len(self._threads) or stalled or round == self.ROUNDS:
+            if stalled or round == self.ROUNDS:
                 break
-            held = {c.thread for c in covered}
+            weak = {c.thread for c in covered if c.weak and c.thread in self._stronger} - strengthened
+            held = {c.thread for c in covered} - weak
             gaps = tuple(t for t in self.numbered() if t.question not in held)
+            if not gaps:
+                break
+            strengthened |= weak
+            for thread in sorted(weak, key=self._threads.index):
+                follow = follow.also(self._stronger[thread])
             more = await self.searched(follow)
             extra = await self.pick(topic, know, min(len(gaps), self.MORE), more, gaps) if more else []
             added = await self.download(extra, out) if extra else []
@@ -1984,7 +2160,8 @@ Search ranks by matching words, so a thread's canonical work is often found only
         covered = tuple(c for c in folder.answered if c.file in here)  # not from a source removed since
         progress = folder.progress
         if self._threads and added:
-            checked, _ = await self.check(topic, know, picked, out, [c.thread for c in covered])
+            strong = [c.thread for c in covered if not c.weak]
+            checked, _ = await self.check(topic, know, picked, out, strong)
             covered = self.kept(covered, checked)
             progress = (*progress, len(covered))
         updated = folder.model_copy(
@@ -2003,8 +2180,10 @@ Search ranks by matching words, so a thread's canonical work is often found only
         self, before: tuple[CoveredThread, ...], checked: tuple[CoveredThread, ...]
     ) -> tuple[CoveredThread, ...]:
         """The threads covered at any check, in the plan's order: each one's passage was found in its source
-        by plain code, so a later check that misses it doesn't uncover it."""
+        by plain code, so a later check that misses it doesn't uncover it. The first passage found stays,
+        but a strong one takes a weak one's place."""
         held = {c.thread: c for c in (*checked, *before)}
+        held |= {c.thread: c for c in checked if not c.weak and held[c.thread].weak}
         return tuple(held[t] for t in self._threads if t in held)
 
     @staticmethod

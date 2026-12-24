@@ -3976,7 +3976,7 @@ Then, when the plan listed threads, the search goes on until they are covered (2
 
 `agentswarm.evaluation.papers.PaperFinder`: The queries are run on the search service and each known title is looked up there (kept only if found); the picked ids are checked against the candidates (an id not among them is dropped) and their PDFs downloaded.
 
-Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `494d3f7d462d`.
+Then, when the plan listed threads, the search goes on until they are covered (2026-11-14, docs/design/web-research.md): a check reads the downloaded sources and names, for each thread, the source and the passage that answer it, a passage plain code finds in that source; for the threads none answers it writes narrower queries, whose new results are picked from for those threads only. It stops when every thread is covered, when two rounds running cover no new thread, or after ROUNDS rounds (a ceiling on cost, not the plan: a search still covering threads goes on). Version `fca9e02f521d`.
 
 ```text
 You check which of the threads a document must cover are answered by the sources found so far, for the reader
@@ -3989,6 +3989,13 @@ than a first search, that would find a source that does, and the exact titles of
 answer it, if you are sure of them: papers and articles, and for recent events and practice the primary
 source itself (the organization's own report, results page, standard or advisory, its title as published).
 Search ranks by matching words, so a thread's canonical work is often found only by its title.
+
+A thread can be answered and still rest on weak evidence: on an abstract or someone's summary where the work
+itself exists, on one old study where the question is about today, or on a blog or a seller's page where
+studies or the primary source exist. Then name the source and passage all the same, say in a few words why it
+is weak, and write the queries and titles that would find the stronger source. Most threads a full study, an
+official text or the makers' own documentation answers are not weak: don't ask for more where it wouldn't
+change what the document can say.
 ```
 
 ### User message (sample)
@@ -4009,6 +4016,8 @@ Search ranks by matching words, so a thread's canonical work is often found only
     {
       "file": "lightman-2023-lets-verify-step-by-step.pdf",
       "title": "Let's Verify Step by Step",
+      "year": 2023,
+      "words": 11400,
       "text": "We find that process supervision significantly outperforms outcome supervision ..."
     }
   ]
@@ -4042,6 +4051,8 @@ class SourceExcerpt(Frozen):
 
     file: str
     title: str
+    year: int | None  # None: no date
+    words: int  # its whole length: a few hundred are an abstract or a summary, not the work
     text: str
 ```
 
@@ -4058,14 +4069,21 @@ class ThreadAnswer(Frozen):
     thread: int = Field(description="the thread's number, exactly as given")
     file: str | None = Field(default=None, description="the source that answers it; empty when none does")
     quote: str = Field(default="", description="the passage of that source that answers it, copied verbatim")
+    weak: str = Field(
+        default="",
+        description="when a source answers it, but on weak evidence: why, in a few words ('only the "
+        "abstract', 'one study from 1997', 'a vendor's blog'); empty when the evidence is strong",
+    )
     queries: list[str] = Field(
         default_factory=list,
-        description="when no source answers it: one or two short, narrower queries that would find one",
+        description="when no source answers it, or only on weak evidence: one or two short, narrower queries "
+        "that would find one that does",
     )
     known: list[str] = Field(
         default_factory=list,
-        description="when no source answers it: the exact titles of up to two well-known papers or articles "
-        "that answer it and that you are sure exist (each is looked up)",
+        description="when no source answers it, or only on weak evidence: the exact titles of up to two "
+        "well-known papers or articles that answer it, not among the sources, that you are sure exist (each "
+        "is looked up)",
     )
 ```
 
@@ -4101,8 +4119,14 @@ class ThreadAnswer(Frozen):
           "title": "Quote",
           "type": "string"
         },
+        "weak": {
+          "default": "",
+          "description": "when a source answers it, but on weak evidence: why, in a few words ('only the abstract', 'one study from 1997', 'a vendor's blog'); empty when the evidence is strong",
+          "title": "Weak",
+          "type": "string"
+        },
         "queries": {
-          "description": "when no source answers it: one or two short, narrower queries that would find one",
+          "description": "when no source answers it, or only on weak evidence: one or two short, narrower queries that would find one that does",
           "items": {
             "type": "string"
           },
@@ -4110,7 +4134,7 @@ class ThreadAnswer(Frozen):
           "type": "array"
         },
         "known": {
-          "description": "when no source answers it: the exact titles of up to two well-known papers or articles that answer it and that you are sure exist (each is looked up)",
+          "description": "when no source answers it, or only on weak evidence: the exact titles of up to two well-known papers or articles that answer it, not among the sources, that you are sure exist (each is looked up)",
           "items": {
             "type": "string"
           },

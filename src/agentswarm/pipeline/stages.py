@@ -172,6 +172,7 @@ class SourceStage:
             brief=request.goal or "",
             reader=SourceText(),
             threads=run.questions,
+            originals=request.source.originals(SourceText()),
         )
 
     def find(self, run: DocumentRun, policy: Policy) -> str:

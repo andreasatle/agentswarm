@@ -455,6 +455,8 @@ class SampleData:
                 SourceExcerpt(
                     file="lightman-2023-lets-verify-step-by-step.pdf",
                     title="Let's Verify Step by Step",
+                    year=2023,
+                    words=11400,
                     text="We find that process supervision significantly outperforms outcome supervision ...",
                 ),
             ),
