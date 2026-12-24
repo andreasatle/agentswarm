@@ -212,7 +212,7 @@ def request(budget: float = 3.0, stand_in: bool = False) -> RunRequest:
 
 
 def approve(reasons: str = "fine", untick: tuple[int, ...] = ()) -> StandInReply:
-    return StandInReply(checks=("read it",), choice="yes", untick=untick, reasons=reasons)
+    return StandInReply(checks=("read it",), choice="yes", untick=untick, text=(), reasons=reasons)
 
 
 class TestSearchForMore:
@@ -261,7 +261,7 @@ class TestSearchForMore:
     def test_the_stand_in_may_search_twice_then_must_decide(self, tmp_path: Path) -> None:
         ledger = Ledger()
         sources = FakeSources(ledger)
-        search = StandInReply(checks=("read 2 sources",), choice="search", add=("naps",), reasons="a gap")
+        search = StandInReply(checks=("read 2 sources",), choice="search", text=("naps",), reasons="a gap")
         stand_in = FakeStandIn(
             {
                 "Approve the questions": approve(),
@@ -331,7 +331,7 @@ class TestStandInRuns:
         assert question is not None and question.title == "Approve the questions"
 
     def test_an_answer_the_run_refuses_is_asked_for_once_more_with_the_reason(self, tmp_path: Path) -> None:
-        wordless = StandInReply(checks=("read it",), choice="search", reasons="a gap")
+        wordless = StandInReply(checks=("read it",), choice="search", text=(), reasons="a gap")
         stand_in = FakeStandIn(
             {
                 "Approve the questions": approve(),
@@ -374,7 +374,7 @@ class TestStandInRuns:
         ]
 
     def test_a_document_with_low_support_is_finished_only_by_the_user(self, tmp_path: Path) -> None:
-        revise = StandInReply(checks=("read it",), choice="revise", add=("Shorter.",), reasons="long")
+        revise = StandInReply(checks=("read it",), choice="revise", text=("Shorter.",), reasons="long")
         for script, rounds, asked, why in (
             ([approve("good enough")], 0, 1, "would have answered yes: good enough"),
             ([revise], 2, 2, "no round of changes left"),

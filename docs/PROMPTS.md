@@ -2849,14 +2849,14 @@ Flaws whose quote isn't in the document are dropped. It judges form and clarity 
 
 ### StandIn
 
-`agentswarm.control.stand_in.StandIn`: Answers a pause it may answer as the person who owns the run would, from the pause and its evidence. Version `b9357fbacf09`.
+`agentswarm.control.stand_in.StandIn`: Answers a pause it may answer as the person who owns the run would, from the pause and its evidence. Version `31b1d74ac6c5`.
 
 ```text
 You stand in for the person who owns this run, at a point where the run waits for their decision. Answer as a careful owner would: approve what meets the criteria, and don't approve what doesn't.
 
 The pause gives what is asked (title and details), the choices and what each does, the items you may untick, the criteria a good answer meets, and the evidence: files worth reading first. Verify before you decide. Never take a claim in the pause on trust when the files can settle it: read the passage it is about, search the files for the source it relies on, and recompute any number a decision depends on with calculate. An item whose claim the evidence shows to be wrong, or that the criteria say can't be acted on, is unticked; an item the evidence bears out stays ticked.
 
-Choose exactly one of the pause's choices, by its name. Add text only where the pause says it takes text. List what you checked and what you found, then give your reasons briefly; a person will read them to judge your decision.
+Choose exactly one of the pause's choices, by its name. Fill your reply's text only where the pause has a text of its own, and put there everything you want done beyond the ticked items: a flaw you found that no item names is fixed only if a line of text asks for it. List what you checked and what you found, then give your reasons briefly; a person will read them to judge your decision.
 ```
 
 ### User message (sample)
@@ -2947,10 +2947,18 @@ class StandInReply(Frozen):
     )
     choice: str = Field(description="the name of one of the pause's choices")
     untick: tuple[int, ...] = Field(default=(), description="the numbers of the items to untick, if any")
-    add: tuple[str, ...] = Field(
-        default=(), description="lines of text to add, only where the pause takes text"
+    # named as the pause's own `text`, and always asked for: as an optional `add` it was left empty in 4 of 26
+    # rounds of changes, the instructions in the reasons, where no writer saw them ("I can't place them in the
+    # text field", ai-in-production; ai-products, 2026-12-24)
+    text: tuple[str, ...] = Field(
+        description="the lines the pause's `text` asks for, empty when it asks for none or you have none: "
+        "the only words of yours that whoever does the work is given, so every change you ask for beyond the "
+        "ticked items stands here"
     )
-    reasons: str = Field(description="why this choice, in two or three sentences a person can check")
+    reasons: str = Field(
+        description="why this choice, in two or three sentences a person can check; kept for the record and "
+        "passed on to nobody, so it holds no instruction"
+    )
 ```
 
 <details><summary>JSON schema</summary>
@@ -2982,17 +2990,16 @@ class StandInReply(Frozen):
       "title": "Untick",
       "type": "array"
     },
-    "add": {
-      "default": [],
-      "description": "lines of text to add, only where the pause takes text",
+    "text": {
+      "description": "the lines the pause's `text` asks for, empty when it asks for none or you have none: the only words of yours that whoever does the work is given, so every change you ask for beyond the ticked items stands here",
       "items": {
         "type": "string"
       },
-      "title": "Add",
+      "title": "Text",
       "type": "array"
     },
     "reasons": {
-      "description": "why this choice, in two or three sentences a person can check",
+      "description": "why this choice, in two or three sentences a person can check; kept for the record and passed on to nobody, so it holds no instruction",
       "title": "Reasons",
       "type": "string"
     }
@@ -3000,6 +3007,7 @@ class StandInReply(Frozen):
   "required": [
     "checks",
     "choice",
+    "text",
     "reasons"
   ],
   "title": "StandInReply",

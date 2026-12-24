@@ -752,7 +752,7 @@ class DocumentPipeline:
         answer = Answer(
             choice=Choice(reply.choice),
             drop=reply.untick,
-            add=reply.add,
+            add=reply.text,
             by=stand_in.model,
             checks=reply.checks,
             reasons=reply.reasons,

@@ -63,10 +63,18 @@ class StandInReply(Frozen):
     )
     choice: str = Field(description="the name of one of the pause's choices")
     untick: tuple[int, ...] = Field(default=(), description="the numbers of the items to untick, if any")
-    add: tuple[str, ...] = Field(
-        default=(), description="lines of text to add, only where the pause takes text"
+    # named as the pause's own `text`, and always asked for: as an optional `add` it was left empty in 4 of 26
+    # rounds of changes, the instructions in the reasons, where no writer saw them ("I can't place them in the
+    # text field", ai-in-production; ai-products, 2026-12-24)
+    text: tuple[str, ...] = Field(
+        description="the lines the pause's `text` asks for, empty when it asks for none or you have none: "
+        "the only words of yours that whoever does the work is given, so every change you ask for beyond the "
+        "ticked items stands here"
     )
-    reasons: str = Field(description="why this choice, in two or three sentences a person can check")
+    reasons: str = Field(
+        description="why this choice, in two or three sentences a person can check; kept for the record and "
+        "passed on to nobody, so it holds no instruction"
+    )
 
 
 class NotForTheStandIn(ValueError):
@@ -235,9 +243,10 @@ class StandIn:
         "passage it is about, search the files for the source it relies on, and recompute any number a "
         "decision depends on with calculate. An item whose claim the evidence shows to be wrong, or that the "
         "criteria say can't be acted on, is unticked; an item the evidence bears out stays ticked.\n\n"
-        "Choose exactly one of the pause's choices, by its name. Add text only where the pause says it takes "
-        "text. List what you checked and what you found, then give your reasons briefly; a person will read "
-        "them to judge your decision."
+        "Choose exactly one of the pause's choices, by its name. Fill your reply's text only where the pause "
+        "has a text of its own, and put there everything you want done beyond the ticked items: a flaw you "
+        "found that no item names is fixed only if a line of text asks for it. List what you checked and "
+        "what you found, then give your reasons briefly; a person will read them to judge your decision."
     )
 
     def __init__(self, worker: Worker) -> None:
@@ -266,5 +275,5 @@ class StandIn:
         wrong = [n for n in reply.untick if not 1 <= n <= len(pause.items)]
         if wrong:
             raise NotForTheStandIn(f"the stand-in unticked item {wrong[0]}, of {len(pause.items)}")
-        if reply.add and pause.text is None:
+        if reply.text and pause.text is None:
             raise NotForTheStandIn("the stand-in added text where the pause takes none")

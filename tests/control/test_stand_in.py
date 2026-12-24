@@ -28,12 +28,12 @@ def pause(delegable: bool = True, items: tuple[str, ...] = (), text: str | None 
     )
 
 
-def reply(choice: str = "yes", untick: tuple[int, ...] = (), add: tuple[str, ...] = ()) -> StandInReply:
+def reply(choice: str = "yes", untick: tuple[int, ...] = (), text: tuple[str, ...] = ()) -> StandInReply:
     return StandInReply(
         checks=("document.md: the weights are (0.25, 0.25, 0.50)",),
         choice=choice,
         untick=untick,
-        add=add,
+        text=text,
         reasons="The finding is wrong.",
     )
 
@@ -101,11 +101,15 @@ class TestStandIn:
         with pytest.raises(CutOff):
             asyncio.run(StandIn(FakeWorker([broken, broken])).answer("g", pause(), tmp_path))
 
+    def test_a_reply_says_what_text_it_adds_even_when_none(self) -> None:
+        with pytest.raises(ValueError, match="text"):  # left out, its instructions were lost in the reasons
+            StandInReply.model_validate({"checks": ["a"], "choice": "revise", "reasons": "Fix section 2."})
+
     def test_a_reply_that_doesnt_fit_the_pause_is_refused(self, tmp_path: Path) -> None:
         for wrong, why in (
             (reply(choice="publish"), "not one of yes, revise"),
             (reply(untick=(2,)), "unticked item 2"),
-            (reply(add=("say more",)), "takes none"),
+            (reply(text=("say more",)), "takes none"),
         ):
             with pytest.raises(NotForTheStandIn, match=why):
                 asyncio.run(

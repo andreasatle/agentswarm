@@ -95,7 +95,9 @@ class Fixture:
 
 class TestStudio:
     def test_a_run_with_the_stand_in_finishes_alone_and_shows_why(self, tmp_path: Path) -> None:
-        yes = StandInReply(checks=("read the document",), choice="yes", reasons="Nothing left to fix.")
+        yes = StandInReply(
+            checks=("read the document",), choice="yes", text=(), reasons="Nothing left to fix."
+        )
         stand_in = FakeStandIn(
             {"Approve the questions": yes, "Approve the sources": yes, "Approve publishing": yes}
         )
@@ -107,8 +109,10 @@ class TestStudio:
         assert "the stand-in published" in page and "Nothing left to fix." in page
 
     def test_a_pause_the_stand_in_left_can_be_handed_back_to_it(self, tmp_path: Path) -> None:
-        yes = StandInReply(checks=("read the document",), choice="yes", reasons="Nothing left to fix.")
-        wrong = StandInReply(checks=("read it",), choice="maybe", reasons="Unsure.")
+        yes = StandInReply(
+            checks=("read the document",), choice="yes", text=(), reasons="Nothing left to fix."
+        )
+        wrong = StandInReply(checks=("read it",), choice="maybe", text=(), reasons="Unsure.")
         stand_in = FakeStandIn(
             {
                 "Approve the questions": yes,
@@ -124,7 +128,9 @@ class TestStudio:
         assert f.pipeline.run("sleep-and-memory").stage is Stage.PUBLISHED
 
     def test_a_pause_the_user_goes_back_to_is_theirs_in_a_run_with_the_stand_in(self, tmp_path: Path) -> None:
-        yes = StandInReply(checks=("read the document",), choice="yes", reasons="Nothing left to fix.")
+        yes = StandInReply(
+            checks=("read the document",), choice="yes", text=(), reasons="Nothing left to fix."
+        )
         stand_in = FakeStandIn(
             {"Approve the questions": yes, "Approve the sources": yes, "Approve publishing": yes}
         )
