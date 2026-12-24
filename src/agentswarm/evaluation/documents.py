@@ -79,7 +79,9 @@ class SourceText:
         """The first page in layout mode, which keeps a title page's author line (plain mode dropped it from
         I-JEPA's, 2026-10-18), whitespace collapsed; the rest in plain mode, which reads columns in order."""
         first = cls.run(["pdftotext", "-l", "1", "-layout", "-enc", "UTF-8", str(path), "-"], path)
-        rest = cls.run(["pdftotext", "-f", "2", "-enc", "UTF-8", str(path), "-"], path, empty=True)
+        # from the whole text: asked for page 2 on, pdftotext fails on a PDF of one page (a poster of the
+        # human-AI guidelines, ai-products, 2026-12-24)
+        rest = cls.run(["pdftotext", "-enc", "UTF-8", str(path), "-"], path, empty=True).partition("\f")[2]
         title_page = "\n".join(" ".join(line.split()) for line in first.splitlines())
         return f"{title_page}\f{rest}" if rest.strip() else title_page
 
@@ -266,7 +268,7 @@ review:
         listed = ReadingFolder.load(folder)
         if listed is None:
             return None
-        files = [(p.name, SourceText.read(p)) for p in cls.files([folder])]
+        files = [(p.name, cls.shown(p)) for p in cls.files([folder])]
         listed = listed.refreshed(files)
         held = {f.file for f in listed.papers if f.file is not None}
         known = {f.paper.id for f in listed.papers}
@@ -285,6 +287,15 @@ review:
             listed = listed.model_copy(update={"papers": (*listed.papers, *added)})
         listed.save(folder)
         return listed
+
+    @staticmethod
+    def shown(path: Path) -> str:
+        """A document's text for finding its record, empty when it can't be read: every studio page lists the
+        sources, and one unreadable file took them all down (ai-products, 2026-12-24). Writing says so."""
+        try:
+            return SourceText.read(path)
+        except SourceError:
+            return ""
 
     @classmethod
     def unlisted(cls, folder: Path) -> tuple[str, ...]:

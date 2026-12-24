@@ -1,9 +1,17 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from agentswarm.core.config import ProjectConfig, RetrievalConfig
 from agentswarm.core.domain import Reference
-from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceParts, SourceText
+from agentswarm.evaluation.documents import (
+    DocumentAssembly,
+    DocumentImport,
+    SourceError,
+    SourceParts,
+    SourceText,
+)
 from agentswarm.evaluation.papers import Candidate, Found, ReadingFolder
 
 
@@ -99,6 +107,21 @@ class TestDocumentImport:
         DocumentImport.refresh(tmp_path, arxiv)
         assert arxiv.asked == ["2312.09979"]  # once listed, not looked up again
         assert DocumentImport.unlisted(tmp_path) == ("2312.09979v2.txt", "notes.txt")
+
+    def test_a_one_page_pdf_is_read_and_an_unreadable_one_takes_no_list_down(self, tmp_path: Path) -> None:
+        poster = tmp_path / "poster.pdf"
+        poster.write_bytes(pdf("Guidelines").replace(b"[3 0 R 6 0 R] /Count 2", b"[3 0 R]       /Count 1"))
+        assert SourceText.read(poster).strip() == "Guidelines"
+        (tmp_path / "broken.pdf").write_bytes(b"%PDF-1.4 cut off")
+        found = tuple(
+            Found(paper=Candidate(id=n, title=n, authors=(), year=2019, abstract=""), why="", file=f"{n}.pdf")
+            for n in ("poster", "broken")
+        )
+        ReadingFolder(topic="t", papers=found).save(tmp_path)
+        listed = DocumentImport.refresh(tmp_path)
+        assert listed is not None and [f.file for f in listed.papers] == ["poster.pdf", "broken.pdf"]
+        with pytest.raises(SourceError, match=r"broken\.pdf"):  # said where the text is needed
+            SourceText.read(tmp_path / "broken.pdf")
 
     def test_names_become_source_slugs(self) -> None:
         assert SourceText.slug("Annual Report 2025 (final)") == "annual-report-2025-final"
