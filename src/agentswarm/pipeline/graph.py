@@ -1080,6 +1080,9 @@ class DocumentPipeline:
         errors = [f"{task.name}: {task.error}" for task in snapshot.tasks if task.error]
         return errors[0] if errors else f"{snapshot.next[0]}: stopped before it finished"
 
+    def step(self, name: str) -> str | None:
+        return next(iter(self._graph.get_state(self.config(name)).next), None)
+
     def running(self, name: str) -> bool:
         return Working(self.run(name).folder).active()
 
@@ -1111,6 +1114,7 @@ class DocumentPipeline:
             question=question,
             failure=self.failed(name),
             running=running,
+            step=self.step(name) if question is None else None,
         )
 
     def report(self, name: str) -> str:

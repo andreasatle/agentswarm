@@ -360,7 +360,7 @@ class Studio:
             if self._worker.busy(name) is not None:
                 raise ValueError(f"{name} is working now: continue from another moment once it is done")
             chosen = self._pipeline.check_continue(name, moment)
-            self._worker.submit(name, "going back", lambda: self._pipeline.continue_from(name, moment))
+            self._worker.submit(name, self.GOING_BACK, lambda: self._pipeline.continue_from(name, moment))
             self._notices[name] = f"continued from “{chosen.title}”: a new version starts here"
         except ValueError as error:
             self._notices[name] = self.problem(error)
@@ -376,7 +376,7 @@ class Studio:
             question = self._pipeline.waiting(name)
             if question is None or not question.delegable or not self._pipeline.run(name).request.stand_in:
                 raise ValueError("this pause is yours: the stand-in may not answer it")
-            self._worker.submit(name, "the stand-in answering", lambda: self._pipeline.settle(name))
+            self._worker.submit(name, self.STAND_IN, lambda: self._pipeline.settle(name))
             self._notices[name] = "the stand-in is answering"
         except ValueError as error:
             self._notices[name] = self.problem(error)
@@ -420,8 +420,8 @@ class Studio:
     def context(self, name: str, row: bool = False) -> dict[str, Any]:
         """What a run's page shows; for a row of the runs list (`row`), only what a row shows: its board, its
         history and its sources cost time on every row, and a row mustn't take the run page's notice."""
-        busy = self._worker.busy(name)
         view = self._pipeline.view(name) if self._pipeline.exists(name) else None
+        busy = self.doing(view, self._worker.busy(name))
         error = self._worker.error(name)
         if view is not None and view.failure is not None:
             error = view.failure
@@ -518,16 +518,35 @@ class Studio:
         if view.run.stage is Stage.PUBLISHING:
             return "making your changes" if answer.choice is Choice.REVISE else "making the page"
         if answer.choice is Choice.BUDGET and view.run.blocked is not None:
-            return {
-                "scope": "planning the questions",
-                "find": "finding sources",
-                "write": "writing",
-                "audit": "auditing",
-                "review": "reviewing",
-                "checked": "the red team's look",
-                "revise": "making your changes",
-            }[view.run.blocked]
+            return self.STEPS[view.run.blocked]
         return "working"
+
+    # what the run is doing at each of the graph's steps
+    STEPS: ClassVar[dict[str, str]] = {
+        "scope": "planning the questions",
+        "find": "finding sources",
+        "search": "searching for more sources",
+        "write": "writing",
+        "audit": "auditing",
+        "review": "reviewing",
+        "checked": "the red team's look",
+        "revise": "making the changes",
+        "publish": "making the page",
+    }
+    GOING_BACK = "going back"
+    STAND_IN = "the stand-in answering"
+
+    @classmethod
+    def doing(cls, view: RunView | None, label: str | None) -> str | None:
+        """What a busy run does now, from the step it is at; the label its work started under where that says
+        nothing. One answer sets off every step up to the next pause left to the user: with the stand-in the
+        page said "Searching for more sources" through the writing, the audit and the review (the user,
+        2026-12-24: "Why is it still finding more sources?")."""
+        if label is None or view is None or label == cls.GOING_BACK:
+            return label
+        if view.question is not None and view.run.request.stand_in:
+            return cls.STAND_IN
+        return cls.STEPS.get(view.step or "", label)
 
     @staticmethod
     def status(view: RunView | None, busy: str | None, error: str | None) -> str:

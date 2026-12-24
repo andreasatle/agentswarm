@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -388,6 +389,34 @@ class TestRunStatus:
         waiting = RunView(run=run, spent=0.0, question=question)
         assert Studio.status(waiting, None, "StandInLeft: cut off") == "waiting"
         assert Studio.status(waiting.model_copy(update={"question": None}), None, "boom") == "error"
+
+    def test_a_busy_run_says_the_step_it_is_at_not_the_answer_that_set_it_off(self, tmp_path: Path) -> None:
+        f = Fixture(tmp_path)
+        f.start()
+        name = f.pipeline.runs()[0]
+        waiting = f.pipeline.view(name)
+        label = "searching for more sources"
+        assert waiting.step is None and Studio.doing(waiting, label) == label  # the answer just given
+        assert Studio.doing(waiting, None) is None  # not busy
+        seen: list[str | None] = []
+        write = f.project.write
+
+        def watched(run: DocumentRun, policy: Policy, budget_left: float) -> Any:
+            # the step is saved beside its start, so a page asked at once may show the one before
+            until = time.monotonic() + 5
+            while f.pipeline.view(name).step != "write" and time.monotonic() < until:
+                time.sleep(0.01)
+            seen.append(Studio.doing(f.pipeline.view(name), label))
+            return write(run, policy, budget_left)
+
+        f.project.write = watched  # type: ignore[method-assign]
+        f.client.post(f"/runs/{name}/answer", data={"choice": "yes"})
+        assert seen == ["writing"]
+        assert set(Studio.STEPS) <= set(DocumentPipeline.NODES)
+        alone = waiting.run.request.model_copy(update={"stand_in": True})
+        handed = waiting.model_copy(update={"run": waiting.run.model_copy(update={"request": alone})})
+        assert Studio.doing(handed, label) == Studio.STAND_IN
+        assert Studio.doing(handed, Studio.GOING_BACK) == Studio.GOING_BACK
 
 
 class TestThreadWorker:

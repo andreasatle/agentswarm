@@ -264,3 +264,4 @@ class RunView(BaseModel):
     question: Question | None = None
     failure: str | None = None  # "<step>: <error>" when an error stopped it
     running: bool = False  # a step is in progress now, in some process
+    step: str | None = None  # the step the run is at, by its name in the graph; None at a pause or the end
