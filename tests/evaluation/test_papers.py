@@ -611,6 +611,9 @@ class TestWebPage:
             def catalogued(self, title: str) -> Candidate | None:
                 return work if title == work.title else None
 
+            def identified(self, doi: str) -> Candidate | None:
+                return None
+
         class Paper(WebPage):
             def fetch(self, url: str) -> bytes:
                 return body
@@ -667,6 +670,45 @@ class TestWebPage:
         assert title("6337_The_Landscape_of_Agentic_.pdf", survey) == "The Landscape of Agentic RL: A Survey"
         assert title("ai-policy-statement_0.pdf", "It begins in prose.") == "ai policy statement 0"
         assert title("Its own title", survey) == "Its own title"
+
+    def test_a_paper_is_cited_as_its_own_quote_as_line_says(self) -> None:
+        text = (
+            "Please quote as: Benner, D., Janson, A. & Tan, C.-W. (2025). Less is More or More is Better?\n\n"
+            "Comparing Static and Generative Recovery."
+        )
+        site = paper("web:x", "Please quote as: Benner").model_copy(
+            update={"site": "alexandria.unisg.ch", "authors": ("alexandria.unisg.ch",), "year": 0}
+        )
+        own = WebPage.retitled(site, text)
+        assert (own.title, own.year) == ("Less is More or More is Better?", 2025)
+        assert own.authors == ("D. Benner", "A. Janson", "C.-W. Tan")
+        venue = WebPage.retitled(site, "Cite this paper as: Lee, A. (2024). On Naps. Sleep, 3(2).")
+        assert (venue.title, venue.authors) == ("On Naps", ("A. Lee",))
+        named = site.model_copy(update={"authors": ("Ann Lee",)})
+        assert WebPage.retitled(named, text) == named  # its people are known already
+        assert WebPage.retitled(site, "Cite as: arXiv:2001.08361 [cs.LG]") == site
+
+    def test_a_page_that_names_nobody_is_known_by_the_doi_in_its_address(self) -> None:
+        work = paper("W1", "Deskilling and overreliance").model_copy(
+            update={"authors": ("Christopher Noessel",), "year": 2026, "venue": "AI Magazine"}
+        )
+        asked: list[str] = []
+
+        class Known:
+            def catalogued(self, title: str) -> Candidate | None:
+                return None
+
+            def identified(self, doi: str) -> Candidate | None:
+                asked.append(doi)
+                return work if doi == "10.1002/aaai.70096" else None
+
+        said = PageMetadata(title="Deskilling and overreliance - Noessel")
+        page = WebPage(Known())
+        for end in ("", "/full", "?utm=1"):
+            own = page.catalogued(said, f"https://onlinelibrary.wiley.com/doi/10.1002/aaai.70096{end}")
+            assert (own.title, own.authors, own.year) == (work.title, work.authors, 2026)
+        assert page.catalogued(said, "https://dl.acm.org/doi/10.1145/1.2") == said  # not in the catalogue
+        assert page.catalogued(said, "https://example.com/post") == said and len(asked) == 4
 
     def test_a_pdf_names_its_author_only_in_a_byline(self) -> None:
         testimony = "The Evidence on Generative AI\nSenior Fellow\nBy Will Rinehart\u00b9\nIntroduction"
@@ -855,6 +897,9 @@ class TestTavilySearch:
         class Catalogue:
             def catalogued(self, title: str) -> Candidate | None:
                 return work if title == work.title else None
+
+            def identified(self, doi: str) -> Candidate | None:
+                return None
 
         class Refusing(Answering):
             def __init__(self) -> None:
@@ -1180,6 +1225,9 @@ class TestOriginals:
         def catalogued(self, title: str) -> Candidate | None:
             return next((c for c in self._known if c.title == title), None)
 
+        def identified(self, doi: str) -> Candidate | None:
+            return None
+
     def originals(
         self,
         *known: Candidate,
@@ -1442,6 +1490,9 @@ class TestWiderTitles:
         def catalogued(self, title: str) -> Candidate | None:
             good = TestWiderTitles.GOOD
             return paper("W1", good).model_copy(update={"year": 1965}) if title == good else None
+
+        def identified(self, doi: str) -> Candidate | None:
+            return None
 
     def test_a_title_the_run_lacks_comes_from_another_index_and_downloads_there(self, tmp_path: Path) -> None:
         own = FakeSearch({"q": [paper("1")]})

@@ -291,6 +291,10 @@ class Catalogue(Protocol):
         """The scholarly work with exactly this title, open or not: its authors, year and venue."""
         ...
 
+    def identified(self, doi: str) -> Candidate | None:
+        """The scholarly work with this DOI, open or not."""
+        ...
+
 
 class Fetching:
     """HTTP for a search service: a user agent, a timeout and a pause after each request."""
@@ -437,6 +441,9 @@ class OpenAlexSearch(Fetching):
             return None
         found = self.works(f"title.search:{' '.join(wanted)}", 5)
         return next((c for c in found if self.words(c.title) == wanted), None)
+
+    def identified(self, doi: str) -> Candidate | None:
+        return next(iter(self.works(f"doi:{doi}", 1)), None)
 
     def works(self, filter: str, limit: int) -> list[Candidate]:
         query = {"filter": filter, "per-page": min(limit, 50), "select": self.FIELDS}
@@ -799,7 +806,9 @@ class TavilySearch(Fetching):
         except OSError:  # a site that refuses programs (dl.acm.org): the catalogue may still know the paper
             said = PageMetadata()
         said = said.over(PageMetadata(title=Candidate.web_title(paper.title)))
-        return WebPage(self._catalogue).catalogued(said).onto(paper)  # its title without "... - PyTorch" too
+        return (
+            WebPage(self._catalogue).catalogued(said, paper.page).onto(paper)
+        )  # its title without "... - PyTorch" too
 
     def pdfs(self, title: str) -> tuple[str, ...]:
         """Open PDFs of the paper with this title, found on the web: an author's page or a university's
@@ -899,7 +908,7 @@ class WebPage(Fetching):
         if pdf and landing:  # an arXiv PDF names no authors; its abstract page does
             with contextlib.suppress(OSError):
                 said = self.metadata(landing, self.fetch(landing)).over(said)
-        said = self.catalogued(said)
+        said = self.catalogued(said, url)
         found = None if pdf else self.TITLE.search(data.decode("utf-8", "replace"))
         title = said.title or (html.unescape(" ".join(found.group(1).split())) if found else "")
         site = (urllib.parse.urlparse(url).hostname or url).removeprefix("www.")
@@ -917,13 +926,26 @@ class WebPage(Fetching):
         )
         return candidate, data
 
-    def catalogued(self, said: PageMetadata) -> PageMetadata:
+    # a publisher's page has the paper's DOI in its address (onlinelibrary.wiley.com/doi/10.1002/aaai.70096)
+    DOI: ClassVar[re.Pattern[str]] = re.compile(
+        r"/(10\.\d{4,9}/[^?#]+?)(?:/(?:full|pdf|epdf|abstract|html))?/?(?:[?#]|$)"
+    )
+
+    def catalogued(self, said: PageMetadata, url: str = "") -> PageMetadata:
         """What a page or PDF says, with a paper's people, year and venue from the catalogue when it names no
-        people; as it is when the catalogue doesn't have it, or can't be reached."""
-        if said.authors or not said.title or self._catalogue is None:
+        people; as it is when the catalogue doesn't have it, or can't be reached. Looked up by the DOI in its
+        address first, its title then the catalogue's too: a page that refuses programs is known only by the
+        search's title, which carried the author's name and matched no work (ai-products, 2026-12-24)."""
+        if said.authors or self._catalogue is None:
             return said
+        doi = self.DOI.search(url)
         try:
-            work = self._catalogue.catalogued(said.title)
+            work = self._catalogue.identified(doi.group(1)) if doi else None
+            if work is not None and work.authors:
+                return PageMetadata(
+                    title=work.title, authors=work.authors, year=work.year, venue=work.venue
+                ).over(said)
+            work = self._catalogue.catalogued(said.title) if said.title else None
         except (OSError, ValueError):
             return said
         if work is None or not work.authors:
@@ -1135,7 +1157,17 @@ class WebPage(Fetching):
         """A paper whose title is its file's name, under its text's own title: the search named two PDFs
         "ai-policy-statement_0.pdf" and "6337_The_Landscape_of_Agentic_.pdf", and their sites refused the
         PDF itself (ai-regulation-2, rl-agentic). The first heading; else the capitals it opens with; else
-        the file's name without its extension and joining marks."""
+        the file's name without its extension and joining marks. A paper cited as its site, under the people,
+        year and title its own "Please quote as:" line gives (ai-products, 2026-12-24)."""
+        quoted = cls.QUOTED.search(text[: cls.OPENING])
+        people = (
+            tuple(f"{given.strip()} {surname.strip()}" for surname, given in cls.LISTED.findall(quoted[1]))
+            if quoted
+            else ()
+        )
+        if quoted and people and paper.authors == (paper.site,):
+            title = re.split(r"(?<=\w)\.(?:\s|$)", quoted[3])[0].strip()
+            return paper.model_copy(update={"title": title, "authors": people, "year": int(quoted[2])})
         if not cls.FILE_TITLE.search(paper.title):
             return paper
         heading = cls.HEADING.search(text[: cls.OPENING])
@@ -1153,6 +1185,12 @@ class WebPage(Fetching):
             title = " ".join(re.split(r"[\W_]+", cls.FILE_TITLE.sub("", paper.title))).strip()
         return paper.model_copy(update={"title": title or paper.title})
 
+    # "Please quote as: Benner, D., Janson, A. & Tan, C.-W. (2025). Less is More or More is Better?"
+    QUOTED: ClassVar[re.Pattern[str]] = re.compile(
+        r"^(?:Please )?(?:quote|cite)(?: this \w+)? as:?\s+(.+?)\s+\(((?:19|20)\d{2})\)\.?\s+(\S.*)$",
+        re.M | re.I,
+    )
+    LISTED: ClassVar[re.Pattern[str]] = re.compile(r"([^,&]+),\s*((?:[A-Z]\.[- ]?)+)")
     CAPITALS: ClassVar[int] = 3  # words in capitals that make a title of a text's opening
 
     @classmethod
