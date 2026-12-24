@@ -1040,12 +1040,22 @@ class DocumentPipeline:
         files.save(self.checkpoint(self._graph.get_state(self.config(name)).config))
         with Working(folder):
             files.restore(moment)
-            config: Any = {"configurable": {"thread_id": name, "checkpoint_id": moment}}
-            self._graph.invoke(None, config)  # the pause asks again, as a new checkpoint after it
+            self._graph.invoke(None, self.origin(name, moment))  # the pause asks again, as a new checkpoint
         self.keep(name)
         if settle:
             self.settle(name)
         return self.run(name)
+
+    def origin(self, name: str, moment: str) -> Any:
+        """The configuration to continue from a moment with. A version's first pause is a copy ("fork") of
+        the one it was continued from, and LangGraph makes no new copy of a copy: the run stayed where it
+        was, its folder already put back (2026-12-23). So it is continued from the original, same state."""
+        config: Any = {"configurable": {"thread_id": name, "checkpoint_id": moment}}
+        snapshot = self._graph.get_state(config)
+        while (snapshot.metadata or {}).get("source") == "fork" and snapshot.parent_config:
+            config = snapshot.parent_config
+            snapshot = self._graph.get_state(config)
+        return config
 
     @staticmethod
     def current(run: DocumentRun, details: str) -> str:

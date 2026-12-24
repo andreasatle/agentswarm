@@ -81,6 +81,20 @@ class TestHistory:
         assert [m.title for m in timeline.path][-2:] == ["Approve the sources", "Approve publishing"]
         assert [m.version for m in timeline.others] == [2, 1]
 
+    def test_a_versions_own_first_pause_can_be_continued_from_too(self, tmp_path: Path) -> None:
+        """LangGraph makes no new version from a copied pause: the run stayed at its old one (2026-12-23)."""
+        ledger = Ledger()
+        project = FakeProject(ledger, shares=[17] * 8)
+        runs = pipeline(project, ledger)
+        begin(runs, request(budget=10), tmp_path)
+        runs.answer("sleep", Answer(choice=Choice.YES))
+        for version in (2, 3, 4):
+            sources = [m for m in runs.history("sleep") if m.title == "Approve the sources"][-1]
+            assert runs.continue_from("sleep", sources.id).stage is Stage.SOURCES
+            assert (runs.history("sleep")[-1].version, runs.history("sleep")[-1].current) == (version, True)
+            runs.answer("sleep", Answer(choice=Choice.YES))
+            assert project.writes == version
+
     def test_a_moment_that_cant_be_continued_from_is_refused(self, tmp_path: Path) -> None:
         ledger = Ledger()
         runs = pipeline(FakeProject(ledger, shares=[12, 17]), ledger)
