@@ -353,7 +353,9 @@ class Studio:
         return HTMLResponse(self._renderer.render(path.read_text(), PageStage.note(chosen.run)))
 
     def resume(self, name: str, moment: str) -> Response:
-        """The run continued from a moment of its history: a new version starts there, the old one is kept."""
+        """The run continued from a moment of its history: a new version starts there, the old one is kept.
+        The pause waits for the user, in a run started with the stand-in too: they went back to change
+        something, and it would answer as before (it can still be handed the pause)."""
         try:
             if self._worker.busy(name) is not None:
                 raise ValueError(f"{name} is working now: continue from another moment once it is done")

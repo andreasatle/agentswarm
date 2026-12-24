@@ -901,7 +901,7 @@ class DocumentPipeline:
         """The best earlier version published: the run goes back to that version's publishing pause, as the
         history's continue does, and yes is answered there, by whoever chose earlier, with their reasons."""
         best = self.best_publishing(name)
-        self.continue_from(name, best.id, settle=False)
+        self.continue_from(name, best.id)
         reasons = f"published the earlier version ({best.facts}). {answer.reasons or ''}".strip()
         return self.answer(
             name, answer.model_copy(update={"choice": Choice.YES, "drop": (), "add": (), "reasons": reasons})
@@ -1031,9 +1031,10 @@ class DocumentPipeline:
             raise ValueError("the run is at that moment now")
         return chosen
 
-    def continue_from(self, name: str, moment: str, settle: bool = True) -> DocumentRun:
+    def continue_from(self, name: str, moment: str) -> DocumentRun:
         """The run back at an earlier (or another version's) pause, its files as they were there: a new
-        version starts, and the one it leaves is kept, its files saved first."""
+        version starts, and the one it leaves is kept, its files saved first. The pause then waits, for
+        the stand-in's runs too: whoever went back did so to answer it differently (2026-12-24)."""
         self.check_continue(name, moment)
         folder = self.run(name).folder
         files = RunFiles(folder)
@@ -1042,8 +1043,6 @@ class DocumentPipeline:
             files.restore(moment)
             self._graph.invoke(None, self.origin(name, moment))  # the pause asks again, as a new checkpoint
         self.keep(name)
-        if settle:
-            self.settle(name)
         return self.run(name)
 
     def origin(self, name: str, moment: str) -> Any:
