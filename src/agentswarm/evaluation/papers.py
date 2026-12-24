@@ -1730,6 +1730,25 @@ class ReadingFolder(Frozen):
         wanted = [w for w in re.findall(r"[a-z0-9]+", title.lower()) if len(w) > 2]
         return sum(w in words for w in wanted) / len(wanted) if len(wanted) >= 4 else 0.0
 
+    OTHER: ClassVar[float] = 0.5  # of the title's words missing from a paper that isn't it
+    LEGIBLE: ClassVar[int] = 50  # different words: fewer is a scan, which tells nothing
+    BYLINES: ClassVar[int] = 6000  # characters a paper names its authors in
+
+    @classmethod
+    def another(cls, paper: Candidate, text: str) -> bool:
+        """Whether a downloaded text is some other paper: it opens with neither the title nor any author.
+        OpenAlex's link for Parasuraman and Riley (1997) served Alberdi et al.'s paper, and the chapter
+        credited the one with the other's words (ai-products, 2026-12-24); of 245 PDFs, the only one."""
+        start = text[: cls.OPENING].lower()
+        words = set(re.findall(r"[a-z0-9]+", start))
+        if len(words) < cls.LEGIBLE or cls.letters(paper.title) in cls.letters(start):
+            return False
+        wanted = {w for w in re.findall(r"[a-z0-9]+", paper.title.lower()) if len(w) > 2}
+        if not wanted or len(wanted & words) >= cls.OTHER * len(wanted):
+            return False
+        opening = cls.letters(text[: cls.BYLINES])
+        return not any(cls.letters(paper.surname(a)) in opening for a in paper.people())
+
     def refreshed(self, files: Sequence[tuple[str, str]]) -> "ReadingFolder":
         """With each paper's file as found among (name, text) of the folder's documents: files known by name
         first, so a page that names another file's paper near its top can't take it by coming first
@@ -2102,13 +2121,23 @@ change what the document can say."""
             except OSError:
                 done.append(await self.whole(found, out))  # else the user fetches it by hand
                 continue
-            described = await asyncio.to_thread(self._search.described, found.paper)
             file = out / found.paper.download_name
+            if found.paper.kind == "pdf" and await self.another(found.paper, file):
+                file.unlink()
+                done.append(await self.whole(found, out))  # as if refused: another copy, or the user's
+                continue
+            described = await asyncio.to_thread(self._search.described, found.paper)
             if described.kind == "txt":  # below its title and address, as TavilySearch.download writes it
                 described = WebPage.retitled(described, file.read_text().partition("\n\n")[2])
             found = found.model_copy(update={"paper": described, "file": file.name})
             done.append(await self.whole(found, out))
         return done
+
+    async def another(self, paper: Candidate, file: Path) -> bool:
+        try:
+            return ReadingFolder.another(paper, await asyncio.to_thread(self._reader.read, file))
+        except (OSError, RuntimeError):  # unreadable: nothing says it is another paper
+            return False
 
     async def whole(self, found: Found, out: Path) -> Found:
         """The source with the length of its text, or the work itself in its place when the source is thin

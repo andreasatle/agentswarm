@@ -402,7 +402,9 @@ class ProjectStage:
                 before(project)
             asyncio.run(project.run_until_idle(self.MAX_ROUNDS))
             level = self.level(run, config)
-            document = DocumentAssembly.write(level, run.board / "document.md")
+            document = DocumentAssembly.write(
+                level, run.board / "document.md", DocumentImport.recorded(run.sources)
+            )
             failed = tuple(
                 f"{e.artifact}: {e.reason.splitlines()[-1]}" for e in Escalations(project.board, None).open()
             )

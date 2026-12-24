@@ -298,6 +298,19 @@ review:
             return ""
 
     @classmethod
+    def recorded(cls, folder: Path) -> tuple[Reference, ...]:
+        """The references of the folder's papers, from its reading list, by the names `write` gives their
+        texts; two files with one name are left out, since the list can't tell which is which."""
+        listed = ReadingFolder.load(folder)
+        named = [
+            (SourceText.slug(Path(f.file).stem, SourceText.NAME), f.paper)
+            for f in (listed.papers if listed is not None else ())
+            if f.file is not None
+        ]
+        names = [name for name, _ in named]
+        return tuple(paper.reference(name) for name, paper in named if names.count(name) == 1)
+
+    @classmethod
     def unlisted(cls, folder: Path) -> tuple[str, ...]:
         """The folder's documents no paper of its reading list holds: the user's own, shown by name."""
         listed = ReadingFolder.load(folder)
@@ -376,14 +389,17 @@ class DocumentAssembly:
         return "".join(f"[^{n}]" for n in numbers)
 
     @classmethod
-    def write(cls, level: Path, out: Path) -> Path | None:
-        """`level` is a level's plain folder (levels/<level>/ under the root); None when no section exists."""
+    def write(cls, level: Path, out: Path, records: Sequence[Reference] = ()) -> Path | None:
+        """`level` is a level's plain folder (levels/<level>/ under the root); None when no section exists.
+        `records`: the sources' records as they are now, over the level's copy of them from the start: a
+        record corrected during the run reaches the page (ai-products, 2026-12-24)."""
         sections = sorted((level / "sections").glob("*.md"))
         if not sections:
             return None
         title = cls.title(level / "docs" / "brief.md")
         body = "\n\n".join(p.read_text().strip() for p in sections)
-        references = cls.references(level / cls.REFERENCES)
+        now = {r.document: r for r in records}
+        references = [now.get(r.document, r) for r in cls.references(level / cls.REFERENCES)]
         numbers: dict[str, int] = {}  # a source's key: its reference's document, or the part's name
         entries: dict[str, str] = {}
         pages: dict[str, list[int]] = {}

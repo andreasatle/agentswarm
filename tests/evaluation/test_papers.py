@@ -305,6 +305,31 @@ class TestPaperFinder:
             "Wide expert parallelism Dispatch sends each token to its experts' GPUs; see [DeepEP](https://x)."
         )
 
+    async def test_a_download_that_is_another_paper_is_not_kept(self, tmp_path: Path) -> None:
+        asked = paper("1", "Humans and Automation: Use, Misuse, Disuse, Abuse").model_copy(
+            update={"authors": ("Raja Parasuraman", "Victor Riley")}
+        )
+        filler = " ".join(f"word{n}" for n in range(60))
+
+        class Serving(FakeSearch):
+            text = ""
+
+            def download(self, paper: Candidate, path: Path) -> None:
+                path.write_text(self.text)
+
+        search = Serving({"verifiers": [asked]})
+        found, _ = finder(["1"], search)
+        for text, kept in (
+            (f"Why are decisions sometimes worse with support? Eugenio Alberdi {filler}", False),
+            (f"HUMANS AND AUTOMATION: USE, MIS- USE, DISUSE, ABUSE {filler}", True),
+            (f"A reprint, R. Parasuraman and V. Riley {filler}", True),
+            ("scanned", True),  # too little text to tell
+        ):
+            search.text = text
+            listed = await found.download([Found(paper=asked, why="", file=None)], tmp_path)
+            assert (listed[0].file is not None) is kept, text
+            assert (tmp_path / asked.download_name).exists() is kept
+
     async def test_a_download_named_by_its_file_is_listed_under_its_texts_title(self, tmp_path: Path) -> None:
         class Texts(FakeSearch):
             def download(self, paper: Candidate, path: Path) -> None:

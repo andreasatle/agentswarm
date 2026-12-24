@@ -289,3 +289,21 @@ class TestReferences:
         assert text.endswith(
             "## References\n\n[^1]: Assran, M., et al. (2023). *I-JEPA*. CVPR. Cited at page 4.\n"
         )
+        # a record corrected since the run began is the one shown
+        corrected = Reference(
+            document="ijepa", authors="Bardes, A.", title="V-JEPA", year="2024", short="Bardes, 2024"
+        )
+        DocumentAssembly.write(level, out, (corrected,))
+        assert "[^1]: Bardes, A. (2024). *V-JEPA*." in out.read_text()
+
+    def test_the_records_of_a_folder_go_by_their_texts_names(self, tmp_path: Path) -> None:
+        def found(file: str | None, title: str) -> Found:
+            paper = Candidate(id=title, title=title, authors=("Ann Lee",), year=2024, abstract="")
+            return Found(paper=paper, why="", file=file)
+
+        papers = (found("lee-2024-on-naps.pdf", "On naps"), found(None, "Refused"))
+        twins = (found("lee.pdf", "One"), found("lee.txt", "Two"))  # one name: neither can be told apart
+        ReadingFolder(topic="t", papers=papers + twins).save(tmp_path)
+        recorded = DocumentImport.recorded(tmp_path)
+        assert [(r.document, r.title) for r in recorded] == [("lee-2024-on-naps", "On naps")]
+        assert DocumentImport.recorded(tmp_path / "none") == ()
