@@ -12,7 +12,8 @@ and only then does the building start: the planner, check writer, builders and r
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -386,7 +387,7 @@ without its extension. The sources are the only source of facts.
                 for r in draft.references
             )
             given = self.given(level.read(self.REFERENCES) if self.REFERENCES in level.files() else "")
-            references = self.merged(drafted, given)
+            references = self.merged(drafted, given, [s.name for s in sources])
             level.write(self._config.path, self.markdown(draft, sources, self._config.words))
             level.write(self.REFERENCES, json.dumps([r.model_dump() for r in references], indent=1) + "\n")
             commit = level.commit(f"briefer: {self._config.path} drafted from the goal")
@@ -421,13 +422,41 @@ without its extension. The sources are the only source of facts.
         return tuple(Reference.model_validate(r) for r in json.loads(text)) if text.strip() else ()
 
     @classmethod
-    def merged(cls, drafted: Sequence[Reference], given: Sequence[Reference]) -> tuple[Reference, ...]:
+    def merged(
+        cls, drafted: Sequence[Reference], given: Sequence[Reference], sources: Sequence[str] = ()
+    ) -> tuple[Reference, ...]:
         """A given reference replaces the drafted one for its document: a record beats a model's reading of
-        a title page (the PDF of DeepSeek-R1's second version is dated 2026, the paper 2025)."""
+        a title page (the PDF of DeepSeek-R1's second version is dated 2026, the paper 2025). Each document
+        once. `sources`: the source files' names, parts included."""
         # matched by the name tidied: a model may write "chunking_t" for "chunking-t" (2026-11-25)
         known = {cls.tidied(r.document): r for r in given}
-        kept = [known.pop(cls.tidied(r.document), r) for r in drafted]
-        return tuple(kept + list(known.values()))
+        documents = cls.documents([cls.tidied(s) for s in sources])
+        kept: dict[str, Reference] = {}
+        for r in drafted:
+            name = cls.document(cls.tidied(r.document), known, documents)
+            kept.setdefault(name, known.get(name, r))
+        return tuple((kept | {name: r for name, r in known.items() if name not in kept}).values())
+
+    PART: ClassVar[re.Pattern[str]] = re.compile(r"-(?:p\d{3}|\d{2})$")  # as SourceParts names a part
+
+    @classmethod
+    def documents(cls, names: Collection[str]) -> set[str]:
+        """The documents the source files hold: a file is a part only beside its document's first part, so
+        a document whose own name ends in a number ("opinion-28") is itself."""
+        wholes = {n: cls.PART.sub("", n) for n in names}
+        return {w if f"{w}-01" in names or f"{w}-p001" in names else n for n, w in wholes.items()}
+
+    @classmethod
+    def document(cls, name: str, known: Collection[str], documents: Collection[str]) -> str:
+        """The document a drafted reference is for. The model named one by its part ("...-for-p001") and one
+        by a word its name is cut in ("...-crackdown" for "...-crackdow"), and each was listed twice
+        (ai-regulation-2, 2026-12-24). A name that is another source's own is left as it is."""
+        if name in known or name in documents:
+            return name
+        whole = cls.PART.sub("", name)
+        if whole in known or whole in documents:
+            return whole
+        return max((k for k in known if whole.startswith(k)), key=len, default=name)
 
     @staticmethod
     def tidied(document: str) -> str:

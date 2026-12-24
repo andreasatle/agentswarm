@@ -81,7 +81,7 @@ class Candidate(Frozen):
         """The name a file gets when this program downloads it, readable (stickgold-2005-sleep-dependent-
         memory-consolidation.pdf). Only for files the program writes itself: a name is never shown or
         matched before its file exists (the user, 2026-11-01: made-up names lead to broken links)."""
-        first = self.site or (self.surname(self.authors[0]) if self.authors else "anonymous")
+        first = self.site or (self.surname(self.people()[0]) if self.authors else "anonymous")
         named = f"{first} {self.title}" if self.site else f"{first} {self.year} {self.title}"
         plain = unicodedata.normalize("NFKD", named).encode("ascii", "ignore")
         words = re.findall(r"[a-z0-9]+", plain.decode().lower())
@@ -133,13 +133,20 @@ class Candidate(Frozen):
     def people(self) -> list[str]:
         """The authors one name each: a web page may give them all as one ("Ryan Bogan, Martin Gaievski,
         Minal Shah, Fanit Kolchina", cited as "Kolchina, R. B. M. G. M. S. F.", retrieval-done-well,
-        2026-11-25). Split only where every part is a whole name, so "Bogan, Ryan" stays one."""
+        2026-11-25). Split only where every part is a whole name, so "Bogan, Ryan" stays one, and never
+        inside a body's name: "National Institute of Standards and Technology (U.S.)" was cited as
+        "Standards, N. I. o., (U.S.), T." (ai-regulation-2, 2026-12-24). A note in brackets after a name is
+        left out."""
         people: list[str] = []
-        for author in self.authors:
+        for named in self.authors:
+            author = self.BRACKETED.sub("", named) or named
+            if self.body(author) and "," not in author:
+                people.append(author)
+                continue
             parts = [p.strip() for p in re.split(r",|\s+and\s+|\s*&\s*", author) if p.strip()]
             whole = len(parts) > 1 and all(len(p.split()) >= 2 for p in parts)
             people.extend(parts if whole else [author])
-        return people
+        return list(dict.fromkeys(people))  # a page named one author twice (lora-qlora)
 
     SHORT_WORDS: ClassVar[int] = 4  # words of a web page's title in its in-text citation
     LABEL_WORDS: ClassVar[int] = 4  # words of a site's label after a title: " - Informatics Homepages Server"
@@ -192,7 +199,7 @@ class Candidate(Frozen):
     def split(cls, author: str) -> tuple[list[str], str]:
         """The given names and the surname, its particles with it."""
         names = cls.names(author)
-        if not names:
+        if not names or cls.body(author):  # a body's name is whole: "GLM-4.5 Team", not "Team"
             return [], author
         start = len(names) - 1
         while start > 1 and names[start - 1].lower() in cls.PARTICLES:
@@ -207,15 +214,52 @@ class Candidate(Frozen):
     BODIES: ClassVar[frozenset[str]] = frozenset(
         {"team", "group", "lab", "labs", "staff", "editors", "contributors", "inc.", "inc", "ltd"}
     )
+    # words anywhere in a name that make it a body's: "European Commission", "Office of the President"
+    BODY_WORDS: ClassVar[frozenset[str]] = frozenset(
+        [
+            "of",
+            "for",
+            "administration",
+            "agency",
+            "association",
+            "bureau",
+            "center",
+            "centre",
+            "commission",
+            "committee",
+            "corporation",
+            "council",
+            "department",
+            "foundation",
+            "institute",
+            "laboratory",
+            "library",
+            "ministry",
+            "office",
+            "organisation",
+            "organization",
+            "society",
+            "university",
+        ]
+    )
+    BRACKETED: ClassVar[re.Pattern[str]] = re.compile(r"\s*\([^()]*\)$")
+
+    @classmethod
+    def body(cls, author: str) -> bool:
+        """Whether the name is a body's (an institute, an office, a team), not a person's."""
+        words = author.lower().split()
+        if len(words) < 2:
+            return False
+        named = {w.strip(".,()") for w in words}
+        return words[0] == "the" or words[-1] in cls.BODIES or bool(named & cls.BODY_WORDS)
 
     @classmethod
     def initialled(cls, author: str) -> str:
-        """ "Daya Guo" as "Guo, D."; a single name (an organisation, "DeepSeek-AI") or a group ("The SGLang
+        """ "Daya Guo" as "Guo, D."; a single name (an organisation, "DeepSeek-AI") or a body ("The SGLang
         Team") as it is."""
-        names = cls.names(author)
-        if len(names) < 2 or names[0].lower() == "the" or names[-1].lower() in cls.BODIES:
-            return author
         given, surname = cls.split(author)
+        if not given:
+            return author
         return f"{surname}, " + " ".join(f"{n[0]}." for n in given)
 
 
@@ -898,7 +942,9 @@ class WebPage(Fetching):
         authors: tuple[str, ...] = ()
         for key in cls.AUTHORS:
             authors = tuple(
-                cls.forename_first(v) for k, v in metas if k == key and v and not v.startswith("http")
+                cls.forename_first(v)
+                for k, v in metas
+                if k == key and v and not v.startswith("http") and not cls.login(v)
             )
             if authors:
                 break
@@ -963,15 +1009,28 @@ class WebPage(Fetching):
         people: list[str] = []
         bodies: list[str] = []
         for item in cls.items(author):
-            if isinstance(item, str) and item.strip():
+            if isinstance(item, str) and item.strip() and not cls.login(item):
                 people.append(" ".join(item.split()))
             elif isinstance(item, dict):
                 node = cast(dict[str, object], item)
                 name = node.get("name")
                 if isinstance(name, str) and name.strip():
                     body = "Organization" in cls.texts(node.get("@type"))
-                    (bodies if body else people).append(" ".join(name.split()))
+                    if body or not cls.login(name):
+                        (bodies if body else people).append(" ".join(name.split()))
         return tuple(people), tuple(bodies)
+
+    ACCOUNTS: ClassVar[frozenset[str]] = frozenset({"admin", "administrator", "webmaster"})
+
+    @classmethod
+    def login(cls, author: str) -> bool:
+        """Whether a page's author is the account it was posted from, not a name: one word without a capital,
+        or an administrator's. Two pages were cited as by "admin" and "schenkadmin" (ai-regulation-2,
+        2026-12-24); without it, the page's next author, its body or its site is cited."""
+        words = author.split()
+        return (len(words) == 1 and author.strip().islower()) or (
+            bool(words) and words[-1].lower() in cls.ACCOUNTS
+        )
 
     @classmethod
     def metas(cls, page: str) -> list[tuple[str, str]]:
@@ -1066,6 +1125,34 @@ class WebPage(Fetching):
     BYLINE: ClassVar[re.Pattern[str]] = re.compile(
         rf"^[ \t]*By ({NAME}(?: {NAME}){{1,3}})[ \t\d*\u00b9\u00b2\u00b3\u2020\u2021]*$", re.M
     )
+
+    HEADING: ClassVar[re.Pattern[str]] = re.compile(r"^#\s+(\S.*)$", re.M)
+    OPENING: ClassVar[int] = 3000  # characters of a text searched for its heading
+
+    @classmethod
+    def retitled(cls, paper: Candidate, text: str) -> Candidate:
+        """A paper whose title is its file's name, under its text's own title: the search named two PDFs
+        "ai-policy-statement_0.pdf" and "6337_The_Landscape_of_Agentic_.pdf", and their sites refused the
+        PDF itself (ai-regulation-2, rl-agentic). The first heading; else the capitals it opens with; else
+        the file's name without its extension and joining marks."""
+        if not cls.FILE_TITLE.search(paper.title):
+            return paper
+        heading = cls.HEADING.search(text[: cls.OPENING])
+        capitals: list[str] = []
+        for word in text[: cls.OPENING].split():
+            if word.isupper():
+                capitals.append(word)
+            elif capitals or not word.isdigit():  # a page number may come first
+                break
+        if heading:
+            title = " ".join(heading.group(1).split())
+        elif len(capitals) >= cls.CAPITALS:
+            title = cls.first_title(" ".join(capitals))
+        else:
+            title = " ".join(re.split(r"[\W_]+", cls.FILE_TITLE.sub("", paper.title))).strip()
+        return paper.model_copy(update={"title": title or paper.title})
+
+    CAPITALS: ClassVar[int] = 3  # words in capitals that make a title of a text's opening
 
     @classmethod
     def first_title(cls, text: str) -> str:
@@ -1833,7 +1920,10 @@ Search ranks by matching words, so a thread's canonical work is often found only
                 done.append(found)  # the user fetches it by hand
                 continue
             described = await asyncio.to_thread(self._search.described, found.paper)
-            done.append(found.model_copy(update={"paper": described, "file": found.paper.download_name}))
+            file = out / found.paper.download_name
+            if described.kind == "txt":  # below its title and address, as TavilySearch.download writes it
+                described = WebPage.retitled(described, file.read_text().partition("\n\n")[2])
+            done.append(found.model_copy(update={"paper": described, "file": file.name}))
         return done
 
     async def find(self, topic: str, know: str, papers: int, out: Path) -> ReadingFolder:

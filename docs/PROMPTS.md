@@ -3674,7 +3674,7 @@ class Candidate(Frozen):
         """The name a file gets when this program downloads it, readable (stickgold-2005-sleep-dependent-
         memory-consolidation.pdf). Only for files the program writes itself: a name is never shown or
         matched before its file exists (the user, 2026-11-01: made-up names lead to broken links)."""
-        first = self.site or (self.surname(self.authors[0]) if self.authors else "anonymous")
+        first = self.site or (self.surname(self.people()[0]) if self.authors else "anonymous")
         named = f"{first} {self.title}" if self.site else f"{first} {self.year} {self.title}"
         plain = unicodedata.normalize("NFKD", named).encode("ascii", "ignore")
         words = re.findall(r"[a-z0-9]+", plain.decode().lower())
@@ -3726,13 +3726,20 @@ class Candidate(Frozen):
     def people(self) -> list[str]:
         """The authors one name each: a web page may give them all as one ("Ryan Bogan, Martin Gaievski,
         Minal Shah, Fanit Kolchina", cited as "Kolchina, R. B. M. G. M. S. F.", retrieval-done-well,
-        2026-11-25). Split only where every part is a whole name, so "Bogan, Ryan" stays one."""
+        2026-11-25). Split only where every part is a whole name, so "Bogan, Ryan" stays one, and never
+        inside a body's name: "National Institute of Standards and Technology (U.S.)" was cited as
+        "Standards, N. I. o., (U.S.), T." (ai-regulation-2, 2026-12-24). A note in brackets after a name is
+        left out."""
         people: list[str] = []
-        for author in self.authors:
+        for named in self.authors:
+            author = self.BRACKETED.sub("", named) or named
+            if self.body(author) and "," not in author:
+                people.append(author)
+                continue
             parts = [p.strip() for p in re.split(r",|\s+and\s+|\s*&\s*", author) if p.strip()]
             whole = len(parts) > 1 and all(len(p.split()) >= 2 for p in parts)
             people.extend(parts if whole else [author])
-        return people
+        return list(dict.fromkeys(people))  # a page named one author twice (lora-qlora)
 
     SHORT_WORDS: ClassVar[int] = 4  # words of a web page's title in its in-text citation
     LABEL_WORDS: ClassVar[int] = 4  # words of a site's label after a title: " - Informatics Homepages Server"
@@ -3785,7 +3792,7 @@ class Candidate(Frozen):
     def split(cls, author: str) -> tuple[list[str], str]:
         """The given names and the surname, its particles with it."""
         names = cls.names(author)
-        if not names:
+        if not names or cls.body(author):  # a body's name is whole: "GLM-4.5 Team", not "Team"
             return [], author
         start = len(names) - 1
         while start > 1 and names[start - 1].lower() in cls.PARTICLES:
@@ -3800,15 +3807,52 @@ class Candidate(Frozen):
     BODIES: ClassVar[frozenset[str]] = frozenset(
         {"team", "group", "lab", "labs", "staff", "editors", "contributors", "inc.", "inc", "ltd"}
     )
+    # words anywhere in a name that make it a body's: "European Commission", "Office of the President"
+    BODY_WORDS: ClassVar[frozenset[str]] = frozenset(
+        [
+            "of",
+            "for",
+            "administration",
+            "agency",
+            "association",
+            "bureau",
+            "center",
+            "centre",
+            "commission",
+            "committee",
+            "corporation",
+            "council",
+            "department",
+            "foundation",
+            "institute",
+            "laboratory",
+            "library",
+            "ministry",
+            "office",
+            "organisation",
+            "organization",
+            "society",
+            "university",
+        ]
+    )
+    BRACKETED: ClassVar[re.Pattern[str]] = re.compile(r"\s*\([^()]*\)$")
+
+    @classmethod
+    def body(cls, author: str) -> bool:
+        """Whether the name is a body's (an institute, an office, a team), not a person's."""
+        words = author.lower().split()
+        if len(words) < 2:
+            return False
+        named = {w.strip(".,()") for w in words}
+        return words[0] == "the" or words[-1] in cls.BODIES or bool(named & cls.BODY_WORDS)
 
     @classmethod
     def initialled(cls, author: str) -> str:
-        """ "Daya Guo" as "Guo, D."; a single name (an organisation, "DeepSeek-AI") or a group ("The SGLang
+        """ "Daya Guo" as "Guo, D."; a single name (an organisation, "DeepSeek-AI") or a body ("The SGLang
         Team") as it is."""
-        names = cls.names(author)
-        if len(names) < 2 or names[0].lower() == "the" or names[-1].lower() in cls.BODIES:
-            return author
         given, surname = cls.split(author)
+        if not given:
+            return author
         return f"{surname}, " + " ".join(f"{n[0]}." for n in given)
 ```
 

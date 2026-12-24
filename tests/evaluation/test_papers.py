@@ -205,6 +205,27 @@ class TestCandidate:
         assert stray.reference("2").short == "Gais and Born, 2004"  # OpenAlex's "Jan Born A"
         assert stray.reference("2").authors == "Gais, S., Born, J."
 
+    def test_a_bodys_name_is_whole_never_initials(self) -> None:
+        nist = Candidate(
+            id="W1",
+            title="Generative Artificial Intelligence Profile",
+            authors=("National Institute of Standards and Technology (U.S.)",),
+            year=2024,
+            abstract="",
+        )
+        reference = nist.reference("nist")
+        assert reference.authors == "National Institute of Standards and Technology"
+        assert reference.short == "National Institute of Standards and Technology, 2024"
+        assert nist.download_name.startswith("national-institute-of-standards-and-technology-2024")
+        assert Candidate.initialled("European Commission") == "European Commission"
+        assert Candidate.surname("GLM-4.5 Team") == "GLM-4.5 Team"
+        two = nist.model_copy(update={"authors": ("Ann Lee and Bo Kim",)})
+        assert two.reference("two").authors == "Lee, A., Kim, B."
+        twice = nist.model_copy(
+            update={"authors": ("Thinking Machines Lab", "Bo Kim", "Thinking Machines Lab")}
+        )
+        assert twice.reference("twice").authors == "Thinking Machines Lab, Kim, B."
+
     def test_a_file_name_is_readable_plain_and_cut_at_a_word(self) -> None:
         replay = Candidate(
             id="W1",
@@ -282,6 +303,16 @@ class TestPaperFinder:
         assert PaperFinder.readable(page) == (
             "Wide expert parallelism Dispatch sends each token to its experts' GPUs; see [DeepEP](https://x)."
         )
+
+    async def test_a_download_named_by_its_file_is_listed_under_its_texts_title(self, tmp_path: Path) -> None:
+        class Texts(FakeSearch):
+            def download(self, paper: Candidate, path: Path) -> None:
+                path.write_text(f"{paper.title}\nhttps://x.gov/a_0.pdf\n\n# The Statement\n\nText.\n")
+
+        found = paper("web:x", "a_0.pdf").model_copy(update={"kind": "txt"})
+        find, _ = finder([], Texts({}))
+        (kept,) = await find.download([Found(paper=found, why="", file=None)], tmp_path)
+        assert kept.paper.title == "The Statement" and kept.file == found.download_name
 
 
 class TestReadingFolder:
@@ -609,6 +640,32 @@ class TestWebPage:
             WebPage.first_title("Deliberate Problem Solving\nWith Kind Regards")
             == "Deliberate Problem Solving"
         )
+
+    def test_a_login_is_no_author(self) -> None:
+        kshuttle = (
+            b'<meta name="author" content="admin" /><meta property="og:site_name" content="kShuttle" />'
+            b'<script type="application/ld+json">{"@type":"Article","author":{"@type":"Person",'
+            b'"name":"schenkadmin"}}</script>'
+        )
+        said = WebPage.metadata("https://kshuttle.io/en/timeline", kshuttle)
+        assert (said.authors, said.organisation) == ((), "kShuttle")
+        named = kshuttle.replace(b"schenkadmin", b"Ann Lee")  # the page's next author, a name
+        assert WebPage.metadata("https://kshuttle.io/en/timeline", named).authors == ("Ann Lee",)
+        assert WebPage.login("Site Admin") and WebPage.login("aiacto")
+        assert not any(WebPage.login(a) for a in ("Redis", "nRouter", "danah boyd", "\u5f20\u4e09"))
+
+    def test_a_title_that_is_a_file_name_gives_way_to_the_texts_own(self) -> None:
+        def title(name: str, text: str) -> str:
+            return WebPage.retitled(paper("web:x", name), text).title
+
+        ftc = "1 FEDERAL TRADE COMMISSION\u2019S PROPOSED POLICY STATEMENT July 1, 2026 I. Summary"
+        assert title("ai-policy-statement_0.pdf", ftc) == (
+            "Federal Trade Commission\u2019s Proposed Policy Statement"
+        )
+        survey = "Published in TMLR (01/2026) \n\n# The Landscape of Agentic RL: A Survey \n\nGuibin Zhang"
+        assert title("6337_The_Landscape_of_Agentic_.pdf", survey) == "The Landscape of Agentic RL: A Survey"
+        assert title("ai-policy-statement_0.pdf", "It begins in prose.") == "ai policy statement 0"
+        assert title("Its own title", survey) == "Its own title"
 
     def test_a_pdf_names_its_author_only_in_a_byline(self) -> None:
         testimony = "The Evidence on Generative AI\nSenior Fellow\nBy Will Rinehart\u00b9\nIntroduction"

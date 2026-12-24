@@ -181,6 +181,41 @@ class TestBriefer:
         typo = Briefer.merged([ref("splunk-com-chunking_t", "")], [ref("splunk-com-chunking-t", "2026")])
         assert [(r.document, r.year) for r in typo] == [("splunk-com-chunking-t", "2026")]
 
+    def test_a_document_named_by_its_part_or_past_its_cut_name_is_listed_once(self) -> None:
+        def ref(document: str, year: str) -> Reference:
+            return Reference(document=document, authors="A", title="T", year=year, short=f"A, {year}")
+
+        # ai-regulation-2: Model Cards twice, by its record and by the briefer's reading of its first part
+        given = [ref("mitchell-cards", "2018"), ref("ftc-gov-crackdow", "n.d."), ref("eur-lex-e", "2024")]
+        sources = [
+            "mitchell-cards-p001",
+            "mitchell-cards-p012",
+            "ftc-gov-crackdow",
+            "eur-lex-e",
+            "eur-lex-e-2",
+        ]
+        sources += ["memo-01", "memo-02", "opinion-28", "opinion-29"]
+        drafted = [
+            ref("mitchell-cards-p001", "2019"),
+            ref("mitchell-cards-p012", "2019"),
+            ref("ftc-gov-crackdown", "2024"),
+            ref("eur-lex-e-2", "2026"),  # a source of its own that no record describes
+            ref("memo-01", "2020"),
+            ref("memo-02", "2020"),
+            ref("opinion-28", "2021"),
+            ref("opinion-29", "2022"),
+        ]
+        merged = Briefer.merged(drafted, given, sources)
+        assert [(r.document, r.year) for r in merged] == [
+            ("mitchell-cards", "2018"),
+            ("ftc-gov-crackdow", "n.d."),
+            ("eur-lex-e-2", "2026"),
+            ("memo-01", "2020"),
+            ("opinion-28", "2021"),
+            ("opinion-29", "2022"),
+            ("eur-lex-e", "2024"),
+        ]
+
     def test_a_documents_first_part_shows_its_title_page(self) -> None:
         text = "# Paper, pages 1-12\n\n" + " ".join(f"w{n}" for n in range(400))
         assert len(Briefer.summary("paper-p001", text).opening.split()) == Briefer.TITLE_PAGE
