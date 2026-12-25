@@ -158,6 +158,40 @@ class TestOpenAlexSearch:
         assert found.abstract == "Sleep consolidates memory" and found.venue == "Nature"
         assert found.reference("w2086162146").short == "Walker, 2005"
 
+    def test_a_title_is_known_by_the_record_that_names_people_and_a_cut_one_by_its_only_work(self) -> None:
+        def work(id: str, title: str, *people: str, year: int = 1996) -> Candidate:
+            return paper(id, title).model_copy(update={"authors": people, "year": year})
+
+        class Index(OpenAlexSearch):
+            def works(self, filter: str, limit: int) -> list[Candidate]:
+                return [
+                    work("W1", "Accuracy and Stability"),
+                    work("W2", "Accuracy and stability of numerical algorithms"),
+                    work("W7", "Accuracy and Stability of Numerical Algorithms", "A Reviewer", year=1999),
+                    work("W3", "Accuracy and Stability of Numerical Algorithms", "N. J. Higham"),
+                    work("W4", "The Uneven Impact of AI on Work: Kenya", "N. Otis"),
+                    work("W5", "The Road to a Proof of It: One", "A"),
+                    work("W6", "The Road to a Proof of It: Two", "B"),
+                ]
+
+        def id(title: str) -> str | None:
+            found = Index().catalogued(title)
+            return found.id if found is not None else None
+
+        assert id("Accuracy and stability of numerical algorithms") == "W3"
+        assert id("The Uneven Impact of AI on ...") == "W4"
+        assert id("The Uneven ...") is None  # too short to know a work by
+        assert id("The Road to a Proof ...") is None  # two works begin so
+        assert id("The Uneven Impact of AI on") is None  # not cut: another title
+
+    def test_the_key_goes_to_the_index_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(OpenAlexSearch.KEY, "test-key")
+        index = OpenAlexSearch()
+        assert index.headers(index.API + "?filter=x")["Authorization"] == "Bearer test-key"
+        assert "Authorization" not in index.headers("https://example.org/paper.pdf")
+        monkeypatch.delenv(OpenAlexSearch.KEY)
+        assert "Authorization" not in index.headers(index.API + "?filter=x")
+
     def test_repository_links_come_before_the_journals(self) -> None:
         work = OpenAlexWork.model_validate(
             {
@@ -704,14 +738,51 @@ class TestWebPage:
         site = paper("web:x", "Please quote as: Benner").model_copy(
             update={"site": "alexandria.unisg.ch", "authors": ("alexandria.unisg.ch",), "year": 0}
         )
-        own = WebPage.retitled(site, text)
+        own = WebPage.quoted(site, text)
         assert (own.title, own.year) == ("Less is More or More is Better?", 2025)
         assert own.authors == ("D. Benner", "A. Janson", "C.-W. Tan")
-        venue = WebPage.retitled(site, "Cite this paper as: Lee, A. (2024). On Naps. Sleep, 3(2).")
+        venue = WebPage.quoted(site, "Cite this paper as: Lee, A. (2024). On Naps. Sleep, 3(2).")
         assert (venue.title, venue.authors) == ("On Naps", ("A. Lee",))
         named = site.model_copy(update={"authors": ("Ann Lee",)})
-        assert WebPage.retitled(named, text) == named  # its people are known already
-        assert WebPage.retitled(site, "Cite as: arXiv:2001.08361 [cs.LG]") == site
+        assert WebPage.quoted(named, text) == named  # its people are known already
+        assert WebPage.quoted(site, "Cite as: arXiv:2001.08361 [cs.LG]") == site
+
+    def test_a_copyright_line_or_an_address_is_no_title(self) -> None:
+        scan = (
+            "() 1993 Society for Industrial Mathematics\n\nSIAM J. SCI. COMPUT.\nVol. 14, July 1993\n"
+            "OO3\n\nTHE ACCURACY OF FLOATING POINT SUMMATION*\nNICHOLAS J. HIGHAMt\nAbstract. The usual"
+        )
+        assert WebPage.in_capitals(scan) == "The Accuracy of Floating Point Summation"
+        assert WebPage.in_capitals("The GPU and the TPU run LLM code") == ""
+        for none in (
+            "() 1993 Society",
+            "\u00a9 2024 Ann Lee",
+            "Copyright (c) 2020 IEEE",
+            "https://x.org/a",
+            "",
+        ):
+            assert not WebPage.proper(none)
+        assert WebPage.proper("Copyright and Artificial Intelligence, Part 3")
+        address = paper("web:x", "https://x.org/high93s.pdf")
+        assert WebPage.retitled(address, scan).title == "The Accuracy of Floating Point Summation"
+        assert WebPage.retitled(address, "Only prose.") == address
+
+    def test_a_cut_title_is_made_whole_by_the_heading_it_starts(self) -> None:
+        cut = paper("web:x", "The Uneven Impact of AI ...")
+        assert WebPage.retitled(cut, "# Paper 24\n\n# The Uneven Impact of AI: Kenya\n").title == (
+            "The Uneven Impact of AI: Kenya"
+        )
+        assert WebPage.retitled(cut, "# Another heading\n") == cut
+
+    def test_a_site_is_named_by_its_own_label_and_that_is_no_pages_title(self) -> None:
+        page = "<title>Summation - Reference - Ann van Lee</title>"
+        page += "<meta property='og:title' content='Ann van Lee'/>"
+        said = WebPage.metadata("https://annvanlee.github.io/ref/summation", page.encode())
+        assert (said.title, said.organisation) == ("", "Ann van Lee")
+        oecd = WebPage.metadata("https://www.oecd.org/a.html", b"<title>AI and Work | OECD</title>")
+        assert oecd.organisation == "OECD"
+        other = WebPage.metadata("https://x.net/a", b"<title>AI and Work | Part Two</title>")
+        assert other.organisation == ""
 
     def test_a_page_that_names_nobody_is_known_by_the_doi_in_its_address(self) -> None:
         work = paper("W1", "Deskilling and overreliance").model_copy(
@@ -965,6 +1036,8 @@ class TestTavilySearch:
         assert Candidate.web_title(
             "N.G. de Bruijn (1918\u20132012) and his Road to Automath ... - SciSpace"
         ) == ("N.G. de Bruijn (1918\u20132012) and his Road to Automath ...")
+        google = "How to Write Meta Descriptions | Google Search Central | Documentation"
+        assert Candidate.web_title(google) == "How to Write Meta Descriptions"
         long = "Gödel and the limits of logic - what the incompleteness theorems mean for mathematics"
         assert Candidate.web_title(long) == long  # a long tail is the title's own
 

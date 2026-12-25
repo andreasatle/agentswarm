@@ -168,7 +168,12 @@ class Candidate(Frozen):
         label = own[separators[-1].end() :] if separators else ""
         if separators and (len(label.split()) <= cls.LABEL_WORDS or cls.VENUE_LABEL.match(label)):
             own = own[: separators[-1].start()]
+        # " | Google Search Central | Documentation": the site's sections, each a label (seo-small-sites)
+        while len(parts := own.rsplit(" | ", 1)) == 2 and len(parts[1].split()) <= cls.LABEL_WORDS:
+            own = parts[0]
         return own.strip() or title
+
+    CUT: ClassVar[re.Pattern[str]] = re.compile(r"\s*(?:\.\.\.|\u2026)$")
 
     @classmethod
     def web_short(cls, site: str, title: str) -> str:
@@ -305,11 +310,14 @@ class Fetching:
     PAUSE_S = 1.0
 
     def fetch(self, url: str) -> bytes:
-        request = urllib.request.Request(url, headers={"User-Agent": self.AGENT})
+        request = urllib.request.Request(url, headers=self.headers(url))
         with urllib.request.urlopen(request, timeout=self.TIMEOUT_S) as response:
             data: bytes = response.read()
         time.sleep(self.PAUSE_S)
         return data
+
+    def headers(self, url: str) -> dict[str, str]:
+        return {"User-Agent": self.AGENT}
 
     def download(self, paper: Candidate, path: Path) -> None:
         """The first of its PDF links that gives a PDF (2026-10-18: publishers refused 7 of 8 links on
@@ -436,15 +444,34 @@ class OpenAlexSearch(Fetching):
     def catalogued(self, title: str) -> Candidate | None:
         """A paper saved from a proceedings site or a personal page names no authors (DeepSpeed-MoE was cited
         as "proceedings.mlr.press", Wadler's as "homepages.inf.ed.ac.uk"): the catalogue does. Open or not,
-        and only when the words of the title are the same."""
-        wanted = self.words(title)
-        if len(wanted) < 3:  # too short a title matches the wrong work
+        and only when the words of the title are the same; a record that names people before one that
+        doesn't (Higham's book came as by nobody, numerical-computing, 2026-12-25). A title the search cut
+        ("The Uneven Impact of Generative AI on Entrepreneurial ...") is the one work's that begins so."""
+        cut = Candidate.CUT.search(title) is not None
+        wanted = self.words(Candidate.CUT.sub("", title))
+        if len(wanted) < (self.CUT_WORDS if cut else 3):  # too short a title matches the wrong work
             return None
-        found = self.works(f"title.search:{' '.join(wanted)}", 5)
-        return next((c for c in found if self.words(c.title) == wanted), None)
+        found = self.works(f"title.search:{' '.join(wanted)}", 10)
+        same = [c for c in found if self.words(c.title)[: len(wanted) if cut else None] == wanted]
+        if len({tuple(self.words(c.title)) for c in same}) > 1:  # a cut title that several works begin with
+            return None
+        # of the same year: a review of the book has its title, and its reviewer among its authors
+        named = (c for c in same if c.authors and c.year == same[0].year)
+        return next(named, same[0] if same else None)
+
+    CUT_WORDS: ClassVar[int] = 5  # words of a cut title that are enough to know its work by
 
     def identified(self, doi: str) -> Candidate | None:
         return next(iter(self.works(f"doi:{doi}", 1)), None)
+
+    # without a key, all programs on the network's address share $0.10 a day, about 100 title searches; when
+    # it is spent the index refuses, and papers lose their authors (2026-12-25). A free key has its own $1
+    KEY: ClassVar[str] = "OPENALEX_API_KEY"
+
+    def headers(self, url: str) -> dict[str, str]:
+        """The key goes to the index alone, never to a site a PDF is downloaded from."""
+        key = os.environ.get(self.KEY) if url.startswith(self.API + "?") else None
+        return super().headers(url) | ({"Authorization": f"Bearer {key}"} if key else {})
 
     def works(self, filter: str, limit: int) -> list[Candidate]:
         query = {"filter": filter, "per-page": min(limit, 50), "select": self.FIELDS}
@@ -895,9 +922,19 @@ class WebPage(Fetching):
     )
     # a PDF's Title that is its file's name, not its title ("Microsoft Word - A computer-checked proof...doc")
     FILE_TITLE: ClassVar[re.Pattern[str]] = re.compile(r"^Microsoft \w+ - |\.(?:docx?|tex|dvi|pdf)$", re.I)
+    # nor is an address, or a journal's copyright line ("() 1993 Society for Industrial and Applied
+    # Mathematics", its sign lost in the scan: Higham's paper in numerical-computing, 2026-12-25)
+    NO_TITLE: ClassVar[re.Pattern[str]] = re.compile(
+        r"^https?://|^(?:\(c?\)|\u00a9|copyright\b(?: \u00a9| \(c\))?)\s*(?:19|20)\d{2}\b", re.I
+    )
     MARKS: ClassVar[str] = (
         " *\u2217\u2020\u2021"  # footnote marks after a title (Wadler: an asterisk operator)
     )
+
+    @classmethod
+    def proper(cls, title: str) -> bool:
+        """Whether a title is one, and not a file's name, an address or a copyright line."""
+        return bool(title) and not cls.FILE_TITLE.search(title) and not cls.NO_TITLE.search(title)
 
     def record(self, url: str) -> tuple[Candidate, bytes]:
         data = self.fetch(url)
@@ -951,7 +988,8 @@ class WebPage(Fetching):
             return said
         if work is None or not work.authors:
             return said
-        return PageMetadata(authors=work.authors, year=work.year, venue=work.venue).over(said)
+        whole = work.title if Candidate.CUT.search(said.title) else ""
+        return PageMetadata(title=whole, authors=work.authors, year=work.year, venue=work.venue).over(said)
 
     @classmethod
     def metadata(cls, url: str, data: bytes) -> PageMetadata:
@@ -963,7 +1001,8 @@ class WebPage(Fetching):
         metas = cls.metas(page)
         linked = cls.linked(page)
         titles = [v for key in cls.TITLES for k, v in metas if k == key and v]
-        title = next((t for t in titles if cls.own(t, page)), "") or linked.title
+        label = cls.label(url, page)
+        title = next((t for t in titles if cls.own(t, page, label)), "") or linked.title
         authors: tuple[str, ...] = ()
         for key in cls.AUTHORS:
             authors = tuple(
@@ -984,17 +1023,41 @@ class WebPage(Fetching):
             authors=authors or linked.authors,
             year=cls.published(url, data) or linked.year,
             # a repository's owner before the site's name: "deepseek-ai", not "GitHub"
-            organisation=owner.group(1) if owner else linked.organisation or named,
+            organisation=owner.group(1) if owner else linked.organisation or named or label,
         )
 
     @classmethod
-    def own(cls, title: str, page: str) -> bool:
+    def own(cls, title: str, page: str, label: str) -> bool:
         """Whether a title in the metadata is the page's and not the site's banner: it shares a word with
         what the browser shows. A blog gave "Michael Brenndoerfer | Data & AI, Private Equity, Technology" as
-        every article's citation_title (numerical-computing, 2026-12-25)."""
-        shown = cls.TITLE.search(page)
-        words = set(Fetching.words(html.unescape(shown.group(1)))) if shown else set[str]()
-        return not words or bool(words & {w for w in Fetching.words(title) if len(w) > 2})
+        every article's citation_title, and another its owner's name (`label`) as every page's og:title
+        (numerical-computing, 2026-12-25)."""
+        shown = cls.shown(page)
+        words = set(Fetching.words(shown))
+        shares = not words or bool(words & {w for w in Fetching.words(title) if len(w) > 2})
+        return shares and (not label or Fetching.words(title) != Fetching.words(label))
+
+    @classmethod
+    def shown(cls, page: str) -> str:
+        """The title the browser shows."""
+        found = cls.TITLE.search(page)
+        return " ".join(html.unescape(found.group(1)).split()) if found else ""
+
+    @classmethod
+    def label(cls, url: str, page: str) -> str:
+        """The name a site gives itself after its pages' titles (" | OECD", " - Marvin van Aalst"), known
+        as its own by its address; empty when the title ends in anything else."""
+        separators = list(Candidate.SEPARATOR.finditer(shown := cls.shown(page)))
+        if not separators:
+            return ""
+        label = shown[separators[-1].end() :]
+        name = ReadingFolder.letters(label)
+        host = (urllib.parse.urlparse(url).hostname or "").removeprefix("www.")
+        domain = max(host.split(".")[:-1], key=len, default="")
+        known = len(name) >= 3 and (
+            name in ReadingFolder.letters(host) or ReadingFolder.letters(domain) in name
+        )
+        return label if known else ""
 
     @classmethod
     def linked(cls, page: str) -> PageMetadata:
@@ -1143,7 +1206,7 @@ class WebPage(Fetching):
             ).stdout
         fields = {k.strip(): v.strip() for k, _, v in (line.partition(":") for line in info.splitlines())}
         meta = fields.get("Title", "")
-        title = meta if meta and not cls.FILE_TITLE.search(meta) else cls.first_title(first)
+        title = next(filter(cls.proper, (meta, cls.first_title(first))), "") or cls.in_capitals(first)
         arxiv = cls.ARXIV.search(url)
         created = cls.YEAR.search(fields.get("CreationDate", ""))
         year = 2000 + int(arxiv.group(1)) if arxiv else int(created.group(0)) if created else 0
@@ -1164,37 +1227,54 @@ class WebPage(Fetching):
     OPENING: ClassVar[int] = 3000  # characters of a text searched for its heading
 
     @classmethod
-    def retitled(cls, paper: Candidate, text: str) -> Candidate:
-        """A paper whose title is its file's name, under its text's own title: the search named two PDFs
-        "ai-policy-statement_0.pdf" and "6337_The_Landscape_of_Agentic_.pdf", and their sites refused the
-        PDF itself (ai-regulation-2, rl-agentic). The first heading; else the capitals it opens with; else
-        the file's name without its extension and joining marks. A paper cited as its site, under the people,
-        year and title its own "Please quote as:" line gives (ai-products, 2026-12-24)."""
+    def quoted(cls, paper: Candidate, text: str) -> Candidate:
+        """A paper cited as its site, under the people, year and title its own "Please quote as:" line gives
+        (ai-products, 2026-12-24)."""
         quoted = cls.QUOTED.search(text[: cls.OPENING])
-        people = (
-            tuple(f"{given.strip()} {surname.strip()}" for surname, given in cls.LISTED.findall(quoted[1]))
-            if quoted
-            else ()
-        )
-        if quoted and people and paper.authors == (paper.site,):
-            title = re.split(r"(?<=\w)\.(?:\s|$)", quoted[3])[0].strip()
-            return paper.model_copy(update={"title": title, "authors": people, "year": int(quoted[2])})
-        if not cls.FILE_TITLE.search(paper.title):
+        if quoted is None or paper.authors != (paper.site,):
             return paper
-        heading = cls.HEADING.search(text[: cls.OPENING])
-        capitals: list[str] = []
-        for word in text[: cls.OPENING].split():
-            if word.isupper():
-                capitals.append(word)
-            elif capitals or not word.isdigit():  # a page number may come first
-                break
-        if heading:
-            title = " ".join(heading.group(1).split())
-        elif len(capitals) >= cls.CAPITALS:
-            title = cls.first_title(" ".join(capitals))
-        else:
+        people = tuple(f"{given.strip()} {name.strip()}" for name, given in cls.LISTED.findall(quoted[1]))
+        if not people:
+            return paper
+        title = re.split(r"(?<=\w)\.(?:\s|$)", quoted[3])[0].strip()
+        return paper.model_copy(update={"title": title, "authors": people, "year": int(quoted[2])})
+
+    @classmethod
+    def retitled(cls, paper: Candidate, text: str) -> Candidate:
+        """A paper the search gave no title, or a cut one, under its text's own: the search named two PDFs
+        "ai-policy-statement_0.pdf" and "6337_The_Landscape_of_Agentic_.pdf", and their sites refused the
+        PDF itself (ai-regulation-2, rl-agentic); a third by its address (numerical-computing). The first
+        heading; else the first words in capitals; else a file's name without its extension and joining
+        marks. A cut title only under the heading it is the start of."""
+        headings = [" ".join(h.split()) for h in cls.HEADING.findall(text[: cls.OPENING])]
+        if Candidate.CUT.search(paper.title):
+            start = ReadingFolder.letters(Candidate.CUT.sub("", paper.title))
+            whole = next((h for h in headings if ReadingFolder.letters(h).startswith(start)), paper.title)
+            return paper.model_copy(update={"title": whole})
+        if cls.proper(paper.title):
+            return paper
+        title = headings[0] if headings else cls.in_capitals(text)
+        if not title and cls.FILE_TITLE.search(paper.title) and not cls.NO_TITLE.search(paper.title):
             title = " ".join(re.split(r"[\W_]+", cls.FILE_TITLE.sub("", paper.title))).strip()
         return paper.model_copy(update={"title": title or paper.title})
+
+    @classmethod
+    def in_capitals(cls, text: str) -> str:
+        """The first words in capitals of a text's opening, as a title; empty when it has too few together. A
+        footnote mark ends them ("... SUMMATION* NICHOLAS J. HIGHAM"), and a journal's abbreviated name
+        ("SIAM J. SCI. COMPUT.") is none."""
+        run: list[str] = []
+        for word in (*text[: cls.OPENING].split(), ""):
+            if not run and cls.PAGE_CODE.match(word):
+                continue
+            if word.isupper():
+                run.append(word)
+                if word[-1] not in cls.MARKS:
+                    continue
+            if len(run) >= cls.CAPITALS and sum(w.endswith(".") for w in run) < 2:
+                return cls.first_title(" ".join(run))
+            run = []
+        return ""
 
     # "Please quote as: Benner, D., Janson, A. & Tan, C.-W. (2025). Less is More or More is Better?"
     QUOTED: ClassVar[re.Pattern[str]] = re.compile(
@@ -1202,7 +1282,8 @@ class WebPage(Fetching):
         re.M | re.I,
     )
     LISTED: ClassVar[re.Pattern[str]] = re.compile(r"([^,&]+),\s*((?:[A-Z]\.[- ]?)+)")
-    CAPITALS: ClassVar[int] = 3  # words in capitals that make a title of a text's opening
+    PAGE_CODE: ClassVar[re.Pattern[str]] = re.compile(r"[A-Z]{0,2}\d+$")  # "1", "OO3" before a title
+    CAPITALS: ClassVar[int] = 4  # words in capitals together that make a title
 
     @classmethod
     def first_title(cls, text: str) -> str:
@@ -2164,9 +2245,13 @@ change what the document can say."""
                 file.unlink()
                 done.append(await self.whole(found, out))  # as if refused: another copy, or the user's
                 continue
-            described = await asyncio.to_thread(self._search.described, found.paper)
-            if described.kind == "txt":  # below its title and address, as TavilySearch.download writes it
-                described = WebPage.retitled(described, file.read_text().partition("\n\n")[2])
+            # below its title and address, as TavilySearch.download writes it
+            text = file.read_text().partition("\n\n")[2] if found.paper.kind == "txt" else ""
+            # its own title first: the catalogue knows a paper by it
+            paper = WebPage.retitled(found.paper, text) if text else found.paper
+            described = await asyncio.to_thread(self._search.described, paper)
+            if text:
+                described = WebPage.quoted(described, text)
             found = found.model_copy(update={"paper": described, "file": file.name})
             done.append(await self.whole(found, out))
         return done

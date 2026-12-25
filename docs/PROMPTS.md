@@ -3932,7 +3932,12 @@ class Candidate(Frozen):
         label = own[separators[-1].end() :] if separators else ""
         if separators and (len(label.split()) <= cls.LABEL_WORDS or cls.VENUE_LABEL.match(label)):
             own = own[: separators[-1].start()]
+        # " | Google Search Central | Documentation": the site's sections, each a label (seo-small-sites)
+        while len(parts := own.rsplit(" | ", 1)) == 2 and len(parts[1].split()) <= cls.LABEL_WORDS:
+            own = parts[0]
         return own.strip() or title
+
+    CUT: ClassVar[re.Pattern[str]] = re.compile(r"\s*(?:\.\.\.|\u2026)$")
 
     @classmethod
     def web_short(cls, site: str, title: str) -> str:
