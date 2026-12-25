@@ -19,6 +19,7 @@ from agentswarm.pipeline.run import (
     AuditResult,
     Choice,
     DocumentRun,
+    Material,
     Question,
     Revision,
     RunRequest,
@@ -41,6 +42,7 @@ class FakeSources:
         self._ledger = ledger
         self.calls = 0
         self.asked: list[tuple[tuple[str, ...], str]] = []
+        self.material: tuple[Material, ...] = ()  # what the next round of changes turns out to need
 
     def scope(self, run: DocumentRun, policy: Policy) -> tuple[str, ...]:
         self._ledger.usd += 0.01
@@ -58,6 +60,11 @@ class FakeSources:
         self._ledger.usd += 0.05
         (run.sources / f"found-{len(self.asked)}.txt").write_text("Another paper.")
         return f"1. A paper\n2. Found for {by}: {'; '.join(asked)}"
+
+    def gather(self, run: DocumentRun, policy: Policy, revision: Revision, by: str) -> Revision:
+        if self.material:
+            self._ledger.usd += 0.2
+        return revision.model_copy(update={"material": self.material})
 
 
 class NestedSources(FakeSources):
@@ -731,8 +738,10 @@ class TestTheUsersChanges:
     """The publishing pause: the red team's findings to keep or untick, the user's own instructions, one
     round of changes, and back to the pause."""
 
-    def ready(self, tmp_path: Path, project: FakeProject, ledger: Ledger) -> DocumentPipeline:
-        runs = pipeline(project, ledger)
+    def ready(
+        self, tmp_path: Path, project: FakeProject, ledger: Ledger, sources: FakeSources | None = None
+    ) -> DocumentPipeline:
+        runs = pipeline(project, ledger, sources)
         begin(runs, request(), tmp_path)
         (tmp_path / "document.md").write_text("## Batching\n\nEach expert receives Bk/E tokens on average.\n")
         runs.answer("sleep", Answer(choice=Choice.YES))
@@ -784,6 +793,33 @@ class TestTheUsersChanges:
             question is not None and question.items == () and "your rounds of changes: 1" in question.details
         )
         assert runs.answer("sleep", Answer(choice=Choice.YES)).stage is Stage.PUBLISHED
+
+    def test_a_change_that_needs_a_source_sets_off_its_own_search(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        project = FakeProject(ledger, shares=[12, 17, 18])
+        project.flaws = [flaw("Each expert receives Bk/E tokens")]
+        sources = FakeSources(ledger)
+        runs = self.ready(tmp_path, project, ledger, sources)
+        found = Material(section="Batching", lacks="How load varies.", files=("load.pdf",))
+        vain = Material(section="Batching", lacks="Who said it first.", files=())
+        sources.material = (found, vain)
+        run = runs.answer("sleep", Answer(choice=Choice.REVISE))
+        assert project.revisions[0].material == (found, vain)
+        assert "Batching lacked: How load varies. Sources added: load.pdf" in run.notes
+        assert run.sought == ("Who said it first.",)
+        question = runs.waiting("sleep")
+        assert question is not None and "no source found:\n- Who said it first." in question.details
+
+    def test_the_search_a_change_needs_waits_for_the_budget(self, tmp_path: Path) -> None:
+        ledger = Ledger()
+        project = FakeProject(ledger, shares=[12, 17, 18])
+        project.flaws = [flaw("Each expert receives Bk/E tokens")]
+        runs = self.ready(tmp_path, project, ledger)
+        ledger.usd = 2.9
+        run = runs.answer("sleep", Answer(choice=Choice.REVISE))
+        assert run.blocked == "gather" and project.revisions == []
+        runs.answer("sleep", Answer(choice=Choice.BUDGET, budget=6.0))
+        assert len(project.revisions) == 1
 
     def test_answers_that_cant_be_made_are_refused(self, tmp_path: Path) -> None:
         ledger = Ledger()

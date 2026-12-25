@@ -530,6 +530,7 @@ class Studio:
         "audit": "auditing",
         "review": "reviewing",
         "checked": "the red team's look",
+        "gather": "looking for what the changes need",
         "revise": "making the changes",
         "publish": "making the page",
     }

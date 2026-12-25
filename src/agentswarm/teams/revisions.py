@@ -16,7 +16,15 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict
 
 from agentswarm.board.blackboard import Blackboard
-from agentswarm.core.domain import Artifact, ArtifactId, Event, SectionAssigned, Sized, TeamName
+from agentswarm.core.domain import (
+    Artifact,
+    ArtifactId,
+    Event,
+    OutlineEntry,
+    SectionAssigned,
+    Sized,
+    TeamName,
+)
 from agentswarm.evaluation.redteam import DocumentRedTeam, Finding
 from agentswarm.teams.review import ReviewCampaign
 
@@ -25,12 +33,21 @@ class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class Supply(Frozen):
+    """New sources for one section, found because a change needed what no source held."""
+
+    section: str  # its title
+    lacks: str  # what they were found for
+    sources: tuple[str, ...]  # their parts' names
+
+
 class Placed(Frozen):
     """What one section's writer is asked to change."""
 
     section: str  # its file, e.g. sections/03-batching.md
     instructions: tuple[str, ...]  # the user's, in their words
     findings: tuple[Finding, ...]  # the red team's, kept by the user
+    supplies: tuple[Supply, ...] = ()  # new sources, to write in what the section lacked
 
 
 class Placement(Frozen):
@@ -95,8 +112,18 @@ class UserRevisions:
         return next((q for q in cls.quotes(instruction) if not DocumentRedTeam.quoted(q, document)), None)
 
     @classmethod
+    def anywhere(cls, instruction: str, titles: Sequence[str]) -> bool:
+        """Whether an instruction names no place: no passage quoted, none of the sections' titles."""
+        said = instruction.lower()
+        return not cls.quotes(instruction) and not any(t.lower() in said for t in titles)
+
+    @classmethod
     def place(
-        cls, instructions: Sequence[str], findings: Sequence[Finding], sections: Mapping[str, str]
+        cls,
+        instructions: Sequence[str],
+        findings: Sequence[Finding],
+        sections: Mapping[str, str],
+        supplies: Sequence[Supply] = (),
     ) -> Placement:
         asked: dict[str, list[str]] = {path: [] for path in sections}
         for instruction in instructions:
@@ -121,10 +148,13 @@ class UserRevisions:
                 unplaced.append(finding)
             else:
                 fixed[at].append(finding)
+        given = {
+            p: tuple(s for s in supplies if s.section == cls.title(text)) for p, text in sections.items()
+        }
         placed = tuple(
-            Placed(section=p, instructions=tuple(asked[p]), findings=tuple(fixed[p]))
+            Placed(section=p, instructions=tuple(asked[p]), findings=tuple(fixed[p]), supplies=given[p])
             for p in sections
-            if asked[p] or fixed[p]
+            if asked[p] or fixed[p] or given[p]
         )
         return Placement(sections=placed, unplaced=tuple(unplaced))
 
@@ -132,6 +162,11 @@ class UserRevisions:
         listed = [f'(the user) "{i}"' for i in placed.instructions] + [
             f'(a finding the user agreed with) {f.flaw} The passage: "{f.evidence}". Suggested: {f.fix}'
             for f in placed.findings
+        ]
+        listed += [
+            f"(new sources) {', '.join(s.sources)} were found because this section lacks: {s.lacks} Write "
+            "that in from them, cited, where it belongs; leave out what they don't say."
+            for s in placed.supplies
         ]
         numbered = " ".join(f"({n}) {item}" for n, item in enumerate(listed, 1))
         return (
@@ -154,7 +189,20 @@ class UserRevisions:
             tasks.append(task)
             assigned = ReviewCampaign.assignment(placed.section, views)
             if assigned is not None:
-                events.append(SectionAssigned(artifact=task, path=placed.section, section=assigned.section))
+                section = self.supplied(assigned.section, placed.supplies)
+                events.append(SectionAssigned(artifact=task, path=placed.section, section=section))
             events.append(Sized(artifact=task, fits=True))
         self._board.append(events)
         return tuple(tasks)
+
+    ROOM: ClassVar[int] = 250  # words a section may grow by for each thing it lacked
+
+    @classmethod
+    def supplied(cls, section: OutlineEntry, supplies: Sequence[Supply]) -> OutlineEntry:
+        """The section with its new sources and the room to use them; once, if the round is tried again."""
+        sources, words = section.sources, section.words
+        for supply in supplies:
+            new = tuple(s for s in supply.sources if s not in sources)
+            if new:
+                sources, words = (*sources, *new), words + cls.ROOM
+        return section.model_copy(update={"sources": sources, "words": words})

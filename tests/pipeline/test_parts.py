@@ -1,3 +1,4 @@
+import asyncio
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -9,14 +10,28 @@ from agentswarm.control.limits import SharedSpend
 from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import ProjectConfig, SpendLimits
 from agentswarm.core.domain import Perspective
+from agentswarm.evaluation.documents import DocumentAssembly
+from agentswarm.evaluation.material import MaterialPlan, Need
+from agentswarm.evaluation.papers import Candidate, Found, ReadingFolder, SearchRound
 from agentswarm.evaluation.repository import Snapshot
 from agentswarm.pipeline.graph import DocumentPipeline
 from agentswarm.pipeline.page import PageRenderer
 from agentswarm.pipeline.policy import Policy
-from agentswarm.pipeline.run import AuditResult, DocumentRun, RunRequest
-from agentswarm.pipeline.stages import PageStage, ProjectStage, SourceStage, Stages, StandInStage
+from agentswarm.pipeline.run import AuditResult, DocumentRun, Material, Revision, RunRequest
+from agentswarm.pipeline.stages import (
+    MeteredModel,
+    PageStage,
+    ProjectStage,
+    SourceStage,
+    Stages,
+    StandInStage,
+)
+from agentswarm.project import Project, ProjectServices
+from agentswarm.teams.catalog import TeamCatalog
+from agentswarm.teams.revisions import Supply
 from agentswarm.workspace.git import Git
 from tests.pipeline.test_graph import FakePage, FakeProject, FakeSources, Ledger
+from tests.support.fakes import ScriptedWorker
 
 
 def run(tmp_path: Path) -> DocumentRun:
@@ -143,6 +158,102 @@ class TestSourceStage:
         assert listing.startswith("the repository demo at commit")
         snapshot = Snapshot.load(run.sources)
         assert snapshot is not None and snapshot.files == ("main.py",)
+
+
+class Steered:
+    """A finder whose searches each find the next paper given."""
+
+    def __init__(self, papers: list[str | None]) -> None:
+        self._papers = papers
+        self.asked: list[list[str]] = []
+
+    async def more(
+        self, topic: str, know: str, asked: list[str], by: str, out: Path, check: bool = True
+    ) -> ReadingFolder:
+        assert not check
+        self.asked.append(asked)
+        name = self._papers.pop(0)
+        folder = ReadingFolder.load(out) or ReadingFolder(topic=topic, papers=())
+        if name is not None:
+            (out / f"{name}.txt").write_text(f"{name}: pairwise sums keep the error small.")
+            paper = Candidate(id=name, title=name, authors=("N. Higham",), year=1993, abstract="")
+            folder = folder.model_copy(
+                update={"papers": (*folder.papers, Found(paper=paper, why="", file=f"{name}.txt"))}
+            )
+        added = (f"{name}.txt",) if name is not None else ()
+        found = SearchRound(by=by, queries=tuple(asked), titles=(), added=added)
+        folder = folder.model_copy(update={"rounds": (*folder.rounds, found)})
+        folder.save(out)
+        return folder
+
+
+class TestGather:
+    """A change that needs what no source holds is searched for before it is made (goal 16)."""
+
+    def gathered(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, needs: list[Need], papers: list[str | None]
+    ) -> tuple[Revision, Steered]:
+        finder = Steered(papers)
+        planner = ScriptedWorker({MaterialPlan: lambda payload, toolbox: MaterialPlan(needs=needs)})
+
+        def planned(model: MeteredModel) -> ScriptedWorker:
+            return planner
+
+        def searching(run: DocumentRun) -> Steered:
+            return finder
+
+        monkeypatch.setattr(MeteredModel, "worker", planned)
+        monkeypatch.setattr(SourceStage, "finder", staticmethod(searching))
+        folder = run(tmp_path)
+        folder.sources.mkdir()
+        revision = Revision(instructions=("Say how error grows in sums", "Shorter sentences"))
+        return SourceStage().gather(folder, Policy.load(), revision, "you"), finder
+
+    def need(self, section: str, changes: list[int]) -> Need:
+        return Need(section=section, changes=changes, lacks="Error in sums.", searches=[" pairwise  sum "])
+
+    def test_what_is_found_goes_to_the_section_that_lacked_it_and_so_does_the_instruction(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        revision, finder = self.gathered(monkeypatch, tmp_path, [self.need("Replay", [1])], ["higham"])
+        assert finder.asked == [["pairwise sum"]]
+        assert revision.material == (
+            Material(section="Replay", lacks="Error in sums.", files=("higham.txt",)),
+        )
+        # the rule for the whole document stays one
+        assert revision.instructions == (
+            "In the section Replay: Say how error grows in sums",
+            "Shorter sentences",
+        )
+
+    def test_a_need_for_no_listed_change_or_section_is_not_searched_for(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        needs = [self.need("Nowhere", [1]), self.need("Replay", [7])]
+        revision, finder = self.gathered(monkeypatch, tmp_path, needs, [])
+        assert finder.asked == [] and revision.material == ()
+
+    def test_the_sources_found_join_the_project_once(self, tmp_path: Path) -> None:
+        folder = run(tmp_path)
+        folder.sources.mkdir()
+        (folder.sources / "paper.txt").write_text("Sleep and memory\nA. Author, the text.")
+        stage = ProjectStage(Ledger())
+        config = ProjectConfig.load(stage.config(folder, Policy.load(), 1.0), hosted=True)
+        asyncio.run(Steered(["higham"]).more("t", "r", ["sums"], "you", folder.sources, check=False))
+        material = (Material(section="Replay", lacks="Error in sums.", files=("higham.txt",)),)
+        project = Project.open(config, folder.board, ProjectServices(teams=TeamCatalog.standard()))
+        try:
+            supplies = stage.supply(project, folder, material)
+            tip = project.repository.tip(config.levels.base)
+            assert stage.supply(project, folder, material) == supplies  # a round tried again
+            assert project.repository.tip(config.levels.base) == tip
+            files = project.repository.files_at(config.levels.base)
+        finally:
+            project.close()
+        assert supplies == (Supply(section="Replay", lacks="Error in sums.", sources=("higham",)),)
+        assert "sources/higham.md" in files and "sources/paper.md" in files
+        references = DocumentAssembly.references(stage.level(folder, config) / DocumentAssembly.REFERENCES)
+        assert [r.document for r in references if r.title == "higham"] == ["higham"]
 
 
 class TestProjectStage:

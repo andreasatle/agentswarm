@@ -9,6 +9,7 @@ and reviews. There are no hidden questions here: the user is the judge.
 """
 
 import json
+import math
 import re
 import subprocess
 import threading
@@ -21,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 
 from agentswarm.core.config import ModelConfig, RetrievalConfig
 from agentswarm.core.domain import Reference
-from agentswarm.evaluation.papers import ArxivSearch, Candidate, Found, Numbered, ReadingFolder
+from agentswarm.evaluation.papers import ArxivSearch, Candidate, Found, Numbered, ReadingFolder, ThreadExcerpt
 from agentswarm.evaluation.qasper import GuideImport
 
 
@@ -132,6 +133,16 @@ class SourceParts:
             (f"{name}-{n:02d}", f"# {title}, part {n} of {total}\n\n" + "\n\n".join(c) + "\n")
             for n, c in enumerate(chunks, 1)
         ]
+
+    @staticmethod
+    def best(parts: Sequence[tuple[str, str]], wanted: str, most: int) -> list[str]:
+        """The names of the parts that share the most of the rarest words of what is wanted, in the
+        document's order: a book found for one section would otherwise reach its writer whole."""
+        terms = ThreadExcerpt.terms(wanted)
+        held = [terms & ThreadExcerpt.terms(text) for _, text in parts]
+        rare = {t: math.log(1 + len(parts) / n) for t in terms if (n := sum(t in h for h in held))}
+        ranked = sorted(range(len(parts)), key=lambda i: -sum(rare[t] for t in held[i]))
+        return [parts[i][0] for i in sorted(ranked[:most])]
 
     @classmethod
     def pieces(cls, paragraph: str, size: int) -> list[str]:

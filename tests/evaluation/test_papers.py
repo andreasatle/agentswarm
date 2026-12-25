@@ -1427,6 +1427,21 @@ class TestAskedSearch:
             folder.render()
         )
 
+    async def test_a_search_a_change_set_off_leaves_the_threads_as_they_are(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        worker, _ = TestFollowUp().worker([Coverage(threads=[])], asked)
+        search = TextSearch(
+            {"vaporetto": [paper("fares", "Fares")], "accademia": [paper("museums", "Museums")]}, self.TEXTS
+        )
+        first = await PaperFinder(worker, search, reader=FakeReader()).find(
+            "Venice", "a visitor", 5, tmp_path
+        )
+        folder = await PaperFinder(worker, search, reader=FakeReader()).more(
+            "Venice", "a visitor", ["accademia"], "you", tmp_path, check=False
+        )
+        assert folder.rounds[-1].added == ("author-2024-museums.pdf",)
+        assert len(asked) == 1 and folder.threads == first.threads and folder.answered == first.answered
+
     async def test_a_search_that_finds_nothing_new_says_so(self, tmp_path: Path) -> None:
         asked: list[BaseModel] = []
         worker, _ = TestFollowUp().worker([Coverage(threads=[])], asked)

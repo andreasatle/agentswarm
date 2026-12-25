@@ -3,6 +3,7 @@ the citation audit, the page). The graph (graph.py) only orders them and pauses 
 has a Protocol so the graph can be tested with fakes."""
 
 import asyncio
+import json
 import math
 import shutil
 from collections.abc import Callable, Sequence
@@ -20,8 +21,9 @@ from agentswarm.core.clock import SystemClock
 from agentswarm.core.config import ProjectConfig, SpendLimits, TutorialTarget
 from agentswarm.core.domain import ArtifactId, Level, Resolution, Usage
 from agentswarm.evaluation.citations import AuditRecord, Change, CitationAudit, Support
-from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceText
-from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, WebPage
+from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceParts, SourceText
+from agentswarm.evaluation.material import MaterialPlanner, MaterialRequest
+from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, ReadingFolder, WebPage
 from agentswarm.evaluation.redteam import (
     DocumentAttack,
     DocumentRedTeam,
@@ -35,10 +37,11 @@ from agentswarm.llm.models import ChatModels
 from agentswarm.llm.workers import LangChainWorkers, Worker
 from agentswarm.pipeline.page import PageRenderer
 from agentswarm.pipeline.policy import Policy
-from agentswarm.pipeline.run import AuditResult, Choice, DocumentRun, Revision, RunRequest
+from agentswarm.pipeline.run import AuditResult, Choice, DocumentRun, Material, Revision, RunRequest
 from agentswarm.project import Project, ProjectServices
 from agentswarm.teams.catalog import TeamCatalog
-from agentswarm.teams.revisions import UserRevisions
+from agentswarm.teams.revisions import Change as UserChange
+from agentswarm.teams.revisions import Supply, UserRevisions
 from agentswarm.workspace.view import LevelFolders
 
 
@@ -69,6 +72,10 @@ class Sources(Protocol):
 
     def more(self, run: DocumentRun, policy: Policy, asked: tuple[str, ...], by: str) -> str:
         """Searches for what was asked at the sources pause, adds what fits, and returns the new list."""
+        ...
+
+    def gather(self, run: DocumentRun, policy: Policy, revision: Revision, by: str) -> Revision:
+        """The changes with the material they need that no source holds, searched for and added."""
         ...
 
 
@@ -208,6 +215,46 @@ class SourceStage:
         found = asyncio.run(self.finder(run).more(request.topic, request.reader, asked, by, run.sources))
         return found.render()
 
+    def gather(self, run: DocumentRun, policy: Policy, revision: Revision, by: str) -> Revision:
+        """Each thing the changes need is searched for on its own, so what is found goes to the section that
+        lacked it. An instruction that named no place goes to that section too, not to all of them."""
+        request = run.request
+        if request.files or request.repository is not None or run.document is None:
+            return revision  # the user's own documents, or a repository's: nothing is searched
+        document = run.document.read_text()
+        titles = UserRevisions.titles(document)
+        listed = ReadingFolder.load(run.sources)
+        changes = [f"{f.where}: {f.flaw} Suggested: {f.fix}" for f in revision.findings]
+        needs = asyncio.run(
+            MaterialPlanner(MeteredModel(Names.finder(run)).worker()).plan(
+                MaterialRequest(
+                    topic=request.topic,
+                    reader=request.reader,
+                    changes=(*changes, *revision.instructions),
+                    sections=titles,
+                    sources=tuple(f.paper.title for f in listed.papers if f.file) if listed else (),
+                    sought=run.sought,
+                    document=document,
+                )
+            )
+        )
+        instructions = list(revision.instructions)
+        material: list[Material] = []
+        for need in needs:
+            found = asyncio.run(
+                self.finder(run).more(
+                    request.topic, request.reader, need.searches, by, run.sources, check=False
+                )
+            )
+            files = found.rounds[-1].added
+            material.append(Material(section=need.section, lacks=need.lacks, files=files))
+            for n in need.changes:
+                at = n - 1 - len(changes)
+                if at >= 0 and UserRevisions.anywhere(instructions[at], titles):
+                    placed = UserChange(text=instructions[at], section=need.section)
+                    instructions[at] = placed.instruction()
+        return revision.model_copy(update={"instructions": tuple(instructions), "material": tuple(material)})
+
 
 class ProjectStage:
     """The document project the sources become: written by the briefer and the section writers, reviewed and
@@ -345,16 +392,64 @@ class ProjectStage:
             config = project.config
             folder = config.review.sections if config.review is not None else "sections"
             brief = config.review.brief if config.review is not None else "docs/brief.md"
+            supplies = self.supply(project, run, revision.material)
             level = self.level(run, config)
             if AuditRecord.load(run.board) is None:  # audited before records were kept: its text at least
                 AuditRecord(statements=tuple(s for _, s in CitationAudit.cited(level))).save(run.board)
             texts = {f"{folder}/{p.name}": p.read_text() for p in sorted((level / folder).glob("*.md"))}
-            placement = UserRevisions.place(revision.instructions, revision.findings, texts)
+            placement = UserRevisions.place(revision.instructions, revision.findings, texts, supplies)
             UserRevisions(project.board, project.create_artifact, brief).create(placement)
             unplaced.extend(f"{f.where}: {f.flaw}" for f in placement.unplaced)
 
         written = self.run(run, self.capped(path, run, budget_left), ask)
         return written.model_copy(update={"unplaced": tuple(unplaced)})
+
+    PARTS = 4  # parts of a new source its section's writer is given: about 16,000 words
+
+    @classmethod
+    def supply(cls, project: Project, run: DocumentRun, material: Sequence[Material]) -> tuple[Supply, ...]:
+        """The sources found for the changes brought into the project: their parts and references committed on
+        the base level, where the writers, the checks and the audit read them. Nothing is written twice, so a
+        round tried again after a crash or a limit finds them there."""
+        folder = ReadingFolder.load(run.sources)
+        found = {f.file: f.paper for f in folder.papers if f.file is not None} if folder is not None else {}
+        others = {
+            SourceText.slug(p.stem, SourceText.NAME)
+            for p in DocumentImport.files([run.sources])
+            if all(p.name not in m.files for m in material)
+        }
+        supplies: list[Supply] = []
+        level = project.repository.checkout_level(project.config.levels.base)
+        try:
+            here = set(level.files())
+            listed = DocumentAssembly.references(level.path / DocumentAssembly.REFERENCES)
+            references = list(listed)
+            for m in material:
+                names: list[str] = []
+                for file in m.files:
+                    path = run.sources / file
+                    name = SourceText.slug(path.stem, SourceText.NAME)
+                    if name in others:
+                        name += "-new"
+                    parts = SourceParts.split(name, path.stem, SourceText.read(path))
+                    for part, text in parts:
+                        if f"sources/{part}.md" not in here:
+                            level.write(f"sources/{part}.md", text)
+                    if file in found and all(r.document != name for r in references):
+                        references.append(found[file].reference(name))
+                    names += SourceParts.best(parts, m.lacks, cls.PARTS)
+                if names:
+                    supplies.append(Supply(section=m.section, lacks=m.lacks, sources=tuple(names)))
+            if references != listed:
+                level.write(
+                    DocumentAssembly.REFERENCES,
+                    json.dumps([r.model_dump() for r in references], indent=1) + "\n",
+                )
+            if level.has_changes():
+                level.commit(f"sources: {sum(len(m.files) for m in material)} found for the changes")
+        finally:
+            level.remove()
+        return tuple(supplies)
 
     def capped(self, path: Path, run: DocumentRun, budget_left: float) -> Path:
         """The project's own budget set to what the run has left: the project counts its spend per day, so

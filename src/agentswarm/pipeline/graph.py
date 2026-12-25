@@ -6,8 +6,11 @@ plain class in stages.py. Its checkpointer keeps each run in SQLite between the 
 waits for an approval for as long as it takes and survives a restart.
 
     scope -> approve questions -> find -> approve sources -> write -> (decide on failed sections) -> audit ->
-    (review -> audit) -> checked (the red team's look) -> approve publishing -> (revise -> audit -> checked
-    -> approve publishing ...) -> publish
+    (review -> audit) -> checked (the red team's look) -> approve publishing -> (gather -> revise -> audit ->
+    checked -> approve publishing ...) -> publish
+
+A change that needs what no source holds sets off its own search (gather), and only the sections it concerns
+are rewritten (goal 16).
 
 A tutorial from a repository starts at find: its questions would be planned before the code is read.
 
@@ -77,6 +80,7 @@ class DocumentPipeline:
                 "Answer",
                 "AuditResult",
                 "DocumentRun",
+                "Material",
                 "Question",
                 "Revision",
             )
@@ -114,6 +118,7 @@ class DocumentPipeline:
         "review",
         "checked",
         "approve_publishing",
+        "gather",
         "revise",
         "publish",
         "budget",
@@ -135,6 +140,7 @@ class DocumentPipeline:
         graph.add_conditional_edges("review", self.after_paid("audit"))
         graph.add_conditional_edges("checked", self.after_paid("approve_publishing"))
         graph.add_conditional_edges("approve_publishing", self.after_publishing)
+        graph.add_conditional_edges("gather", self.after_paid("revise"))
         graph.add_conditional_edges("revise", self.after_paid("audit"))
         graph.add_edge("publish", END)
         graph.add_conditional_edges("budget", self.after_budget)
@@ -237,6 +243,29 @@ class DocumentPipeline:
             "document": written.document,
             "reviews": run.reviews + 1,
             "notes": (*run.notes, note),
+        }
+
+    def gather(self, run: DocumentRun) -> Update:
+        """What the changes need that no source holds, searched for before the writers make them."""
+        revision = run.revision
+        if revision is None:
+            raise RuntimeError("nothing to gather for: the run has no changes waiting")
+        blocked = self.over(run, self.policy(run).estimates.gather, "gather")
+        if blocked is not None:
+            return blocked
+        who = "you" if run.answer is None or run.answer.by is None else "the stand-in"
+        supplied = self.apart(self._stages.sources.gather, run, self.policy(run), revision, who)
+        vain = tuple(m.lacks for m in supplied.material if not m.files)
+        notes = [
+            f"{m.section} lacked: {m.lacks} "
+            + (f"Sources added: {', '.join(m.files)}" if m.files else "Searched; no source found")
+            for m in supplied.material
+        ]
+        return {
+            "blocked": None,
+            "revision": supplied,
+            "sought": (*run.sought, *vain),
+            "notes": (*run.notes, *notes),
         }
 
     def revise(self, run: DocumentRun) -> Update:
@@ -444,6 +473,8 @@ class DocumentPipeline:
             else ""
         )
         remarks = "".join(f"\n- [{f.kind}] {f.where}: {f.flaw}" for f in others)
+        vain = "".join(f"\n- {s}" for s in run.sought)
+        sought = f"Searched for, and no source found:{vain}\n" if run.sought else ""
         noted = (
             f"The red team's other remarks, not for the writers ({len(others)}):{remarks}\n" if others else ""
         )
@@ -451,13 +482,14 @@ class DocumentPipeline:
             Question(
                 title=self.PUBLISHING_QUESTION,
                 details=f"The document: {run.document}\nCitations: {audit}; fact reviews: {run.reviews}; "
-                f"your rounds of changes: {run.revisions}.\n{trend}{listed}{noted}{references}"
+                f"your rounds of changes: {run.revisions}.\n{trend}{listed}{noted}{sought}{references}"
                 f"Cost: ${spent:.2f} of ${run.request.budget:.2f}.\n"
                 "yes writes the page beside the run. revise has the writers make the ticked findings and "
                 "your own instructions in one round (about "
                 f"${self.policy(run).estimates.review(run.sections):.2f}), audits again and comes back here. "
                 "An instruction quoting a passage in double quotes, or naming a section's title, is about "
-                "that place; one naming neither is a rule for the whole document."
+                "that place; one naming neither is a rule for the whole document. What a change needs and "
+                "no source holds is searched for first, and the section it belongs in rewritten from it."
                 + (
                     f" earlier publishes the version with the best audit ({self.best_share(run):.0%}) as it "
                     "was at its pause, from the run's history."
@@ -480,8 +512,11 @@ class DocumentPipeline:
                     "When the details say the last round lowered the support, it made the document worse: "
                     "don't publish it as it is; revise, telling the writers to remove or source what that "
                     "round added without support, or, when revise isn't offered, choose earlier.",
-                    "Untick a finding no source could fix: the writers may only write what the sources say, "
-                    "and saying so is right.",
+                    "Keep a finding that something the brief asks for is missing or too thin, also when no "
+                    "source here covers it: it is searched for, and the section rewritten from what is "
+                    "found. You may ask for such an addition yourself, naming the section. Untick it only "
+                    "when the details list it as searched for with no source found: the writers may only "
+                    "write what the sources say, and saying so is right.",
                     "Choose revise when a real flaw stays ticked or you add an instruction for one; yes when "
                     "none is left. Remarks not for the writers, and references to check, are no reason to "
                     "revise: the writers can't fix them.",
@@ -630,7 +665,7 @@ class DocumentPipeline:
     def after_publishing(self, run: DocumentRun) -> str:
         if run.stage is Stage.STOPPED:
             return END
-        return "revise" if run.revision is not None else "publish"
+        return "gather" if run.revision is not None else "publish"
 
     def after_decision(self, run: DocumentRun) -> str:
         if run.stage is Stage.STOPPED:
@@ -661,7 +696,7 @@ class DocumentPipeline:
         self,
         run: DocumentRun,
         need: float,
-        step: Literal["scope", "find", "search", "write", "audit", "review", "checked", "revise"],
+        step: Literal["scope", "find", "search", "write", "audit", "review", "checked", "gather", "revise"],
     ) -> Update | None:
         if self.left(run) >= need:
             return None
@@ -712,7 +747,7 @@ class DocumentPipeline:
         Choice.EARLIER: "publish the earlier version with the best audit, as it was at its pause; the run "
         "ends there and its page is written",
         Choice.REVISE: "one more round: the writers make the ticked findings and the added instructions, "
-        "then "
+        "with new sources searched for where they need them, then "
         "the document is audited and checked again and comes back to this question",
     }
 

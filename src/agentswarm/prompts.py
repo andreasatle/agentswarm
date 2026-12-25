@@ -48,6 +48,7 @@ from agentswarm.evaluation.exam import (
     TutorialScore,
     WrittenQuestions,
 )
+from agentswarm.evaluation.material import MaterialPlan, MaterialPlanner, MaterialRequest
 from agentswarm.evaluation.papers import (
     Candidate,
     Coverage,
@@ -384,6 +385,18 @@ class SampleData:
             sources=("arxiv-org-deepseek-v3-technical-report.pdf", "lmsys-org-deploying-deepseek.txt"),
             document="# Serving one MoE model\n\n## Prefill versus decode\n\nSection 5 showed ...\n\n"
             "## References\n\n[^1]: lmsys.org (n.d.). [*Deploying DeepSeek ...*](https://www.lmsys.org/...).",
+        )
+
+    @classmethod
+    def changing(cls) -> MaterialRequest:
+        return MaterialRequest(
+            topic="numerical computing for AI engineers",
+            reader="engineers who train and serve models",
+            changes=("Rounding error: the section never says how error grows in long sums. Suggested: ...",),
+            sections=("Number formats", "Rounding error"),
+            sources=("Mixed Precision Training", "FP8 Formats for Deep Learning"),
+            sought=(),
+            document="# Numerical computing\n\n## Rounding error\n\nEach operation rounds its result ...",
         )
 
     @classmethod
@@ -745,6 +758,14 @@ class PromptCatalogue:
                 DocumentRedTeam,
                 SampleData.attacked(),
                 Findings,
+                None,
+            ),
+            CallFamily(
+                "What a round of changes needs that no source holds, searched for before the writers start",
+                (Caller("", MaterialPlanner, MaterialPlanner.INSTRUCTIONS),),
+                MaterialPlanner,
+                SampleData.changing(),
+                MaterialPlan,
                 None,
             ),
             CallFamily(

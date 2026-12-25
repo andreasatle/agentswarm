@@ -479,16 +479,15 @@ document is finished as far as its writer knows. Find what is wrong with this se
     def assignment(path: str, views: BoardViews) -> SectionAssigned | None:
         """The section of the outline a file was written for: a revision of it is written from the same
         sources, by the writer's typed answer (until 2026-11-14 revisions went to a tool-using agent that
-        edited the Markdown freely, past the writer's clean-up)."""
-        return next(
-            (
-                e
-                for artifact in views.artifacts()
-                for e in views.history(artifact.id)
-                if isinstance(e, SectionAssigned) and e.path == path
-            ),
-            None,
-        )
+        edited the Markdown freely, past the writer's clean-up). The latest one: a round of changes may have
+        given the section new sources, and the next revision must not lose them."""
+        given = [
+            e
+            for artifact in views.artifacts()
+            for e in views.history(artifact.id)
+            if isinstance(e, SectionAssigned) and e.path == path
+        ]
+        return given[-1] if given else None
 
     def material(self, worktree: Worktree, part: Part, views: BoardViews) -> tuple[ReviewSource, ...]:
         """The parts the section cites, then those it was assigned (its writer's sources), within a limit."""

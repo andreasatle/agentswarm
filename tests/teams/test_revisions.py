@@ -3,7 +3,8 @@ from pathlib import Path
 from agentswarm.board.artifacts import ArtifactFactory
 from agentswarm.core.domain import OutlineEntry, SectionAssigned, Sized, TeamName
 from agentswarm.evaluation.redteam import Finding, FlawKind
-from agentswarm.teams.revisions import Change, Placed, UserRevisions
+from agentswarm.teams.review import ReviewCampaign
+from agentswarm.teams.revisions import Change, Placed, Supply, UserRevisions
 from tests.support.harness import Harness
 
 SECTIONS = {
@@ -85,3 +86,23 @@ class TestUserRevisions:
         text = views.artifact(task).task
         assert "(1) (the user)" in text and "(2) (a finding the user agreed with) Wrong." in text
         assert "The user's word settles" in text
+
+    def test_new_sources_reach_the_section_that_lacked_them_and_stay_with_it(self, tmp_path: Path) -> None:
+        h = Harness(tmp_path)
+        artifacts = ArtifactFactory(h.board, Harness.LADDER)
+        written = artifacts.create("write sections/02-experts.md", TeamName("writer"))
+        entry = OutlineEntry(title="Experts under load", covers="load", sources=("a",), words=300)
+        path = "sections/02-experts.md"
+        h.board.append([SectionAssigned(artifact=written.id, path=path, section=entry)])
+        supply = Supply(section="Experts under load", lacks="How load varies.", sources=("b-01", "b-03"))
+        revisions = UserRevisions(h.board, artifacts.create)
+        placement = UserRevisions.place((), (), SECTIONS, (supply,))
+        assert [p.section for p in placement.sections] == [path]  # no other section is rewritten
+        (task,) = revisions.create(placement)
+        assert "b-01, b-03 were found because this section lacks: How load varies." in (
+            h.board.current().artifact(task).task
+        )
+        latest = ReviewCampaign.assignment(path, h.board.current())
+        assert latest is not None and latest.section.sources == ("a", "b-01", "b-03")
+        assert latest.section.words == 300 + UserRevisions.ROOM
+        assert UserRevisions.supplied(latest.section, (supply,)) == latest.section  # not twice

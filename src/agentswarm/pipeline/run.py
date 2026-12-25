@@ -142,6 +142,14 @@ class Answer(Frozen):
     reasons: str | None = None
 
 
+class Material(Frozen):
+    """What a section lacked for the changes, searched for before they are made."""
+
+    section: str  # the section's title
+    lacks: str  # what no source covered
+    files: tuple[str, ...]  # the sources found for it, in the run's sources folder; none: nothing fit
+
+
 class Revision(Frozen):
     """One round of changes the user asked for at the publishing pause, after reading the document: the red
     team's findings they kept ticked, and their own instructions, each about a place (a quoted passage or a
@@ -150,6 +158,7 @@ class Revision(Frozen):
 
     findings: tuple[Finding, ...] = ()
     instructions: tuple[str, ...] = ()
+    material: tuple[Material, ...] = ()  # what they needed that no source held, once searched for
 
 
 class DocumentRun(BaseModel):
@@ -170,9 +179,9 @@ class DocumentRun(BaseModel):
     listing: str = ""  # the sources found, as the user is shown them
     sections: int = 0
     failed: tuple[str, ...] = ()  # sections that failed their checks, one line each
-    blocked: Literal["scope", "find", "search", "write", "audit", "review", "checked", "revise"] | None = (
-        None  # a stage the budget wouldn't fit
-    )
+    blocked: (
+        Literal["scope", "find", "search", "write", "audit", "review", "checked", "gather", "revise"] | None
+    ) = None  # a stage the budget wouldn't fit
     need: float = 0.0  # what that stage is expected to cost
     held: str | None = None  # why that stage stopped short, when a limit refused it partway
     notes: tuple[str, ...] = ()  # what happened, for the user, in order
@@ -184,6 +193,7 @@ class DocumentRun(BaseModel):
     revisions: int = 0  # rounds of the user's changes made
     asked: tuple[str, ...] = ()  # searches asked for at the sources pause, until they are run
     searches: int = 0  # rounds of searches asked for at the sources pause, run
+    sought: tuple[str, ...] = ()  # what the changes needed and no search found a source for
     title: str | None = (
         None  # the title the user gave at the publishing, put on the page in place of the writers'
     )

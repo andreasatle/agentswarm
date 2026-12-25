@@ -24,6 +24,9 @@ class Estimates(BaseModel):
     write_per_1000_words: float = 0.05  # 0.19-0.29 for 6,000-9,000 words
     audit: float = 0.15  # 20 statements on the referee (2026-11-10: $0.16)
     review_per_section: float = 0.07  # one claims round: the sleep tutorial, $0.97 for 8 sections x 2 rounds
+    # a search the changes need, up to three of them: a guess from the searches at the sources pause ($0.3-0.6
+    # with the threads checked, which this one leaves out), to be measured on the first runs that make one
+    gather: float = 0.30
     attack: float = 0.05  # the red team on the finished document (2026-11-23: about $0.04)
 
     def write(self, words: int) -> float:

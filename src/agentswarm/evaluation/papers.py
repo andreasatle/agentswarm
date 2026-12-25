@@ -2245,11 +2245,14 @@ change what the document can say."""
 
     ASKED: ClassVar[int] = 2  # sources picked for each line a person asked to search for
 
-    async def more(self, topic: str, know: str, asked: Sequence[str], by: str, out: Path) -> ReadingFolder:
+    async def more(
+        self, topic: str, know: str, asked: Sequence[str], by: str, out: Path, check: bool = True
+    ) -> ReadingFolder:
         """One more round for what a person asked at the sources pause (a topic in a few words, or a work's
         exact title): each line is looked up as a title and searched as a query, the new results picked
         from for what was asked, downloaded, and the threads checked again. Before 2026-12-17 Claude added
-        such sources by hand during a run (goal 13: a hand step is a missing step)."""
+        such sources by hand during a run (goal 13: a hand step is a missing step). `check` false: the threads
+        are left as they are, for a search one section's changes set off once the document is written."""
         folder = ReadingFolder.load(out) or ReadingFolder(topic=topic, papers=())
         self._threads = self._given or folder.threads
         for f in folder.papers:  # found before: not offered again
@@ -2265,7 +2268,7 @@ change what the document can say."""
         here = {f.file for f in picked if f.file is not None}
         covered = tuple(c for c in folder.answered if c.file in here)  # not from a source removed since
         progress = folder.progress
-        if self._threads and added:
+        if check and self._threads and added:
             strong = [c.thread for c in covered if not c.weak]
             checked, _ = await self.check(topic, know, picked, out, strong)
             covered = self.kept(covered, checked)

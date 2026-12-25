@@ -47,6 +47,7 @@ A worker (`llm/workers.py`) makes each call the same way:
 | [Benchmark judge (not part of any run): reader-facing flaws in a finished document](#benchmark-judge-not-part-of-any-run-reader-facing-flaws-in-a-finished-document) | (`ReaderJudge`) | `JudgeReport` |
 | [The stand-in: a model in the user's seat at a pause the run may hand over (any project)](#the-stand-in-a-model-in-the-users-seat-at-a-pause-the-run-may-hand-over-any-project) | (`StandIn`) | `StandInReply` |
 | [The document's red team: flaws in a finished document as a whole, each shown by a quote](#the-documents-red-team-flaws-in-a-finished-document-as-a-whole-each-shown-by-a-quote) | (`DocumentRedTeam`) | `Findings` |
+| [What a round of changes needs that no source holds, searched for before the writers start](#what-a-round-of-changes-needs-that-no-source-holds-searched-for-before-the-writers-start) | (`MaterialPlanner`) | `MaterialPlan` |
 | [Citation audit, and the referee of a claims finding: does the cited source support a document's statement?](#citation-audit-and-the-referee-of-a-claims-finding-does-the-cited-source-support-a-documents-statement) | (`CitationAudit`) | `CitationAnswer` |
 | [Claim checker (review, `claims` perspective): one cited statement against its source](#claim-checker-review-claims-perspective-one-cited-statement-against-its-source) | (`ClaimChecker`) | `ClaimVerdict` |
 | [Paper finder: search queries (and well-known titles) for a topic, run against arXiv](#paper-finder-search-queries-and-well-known-titles-for-a-topic-run-against-arxiv) | (`PaperFinder`) | `SearchQueries` |
@@ -3025,18 +3026,19 @@ class StandInReply(Frozen):
 
 ### DocumentRedTeam
 
-`agentswarm.evaluation.redteam.DocumentRedTeam` Version `db89335a2733`.
+`agentswarm.evaluation.redteam.DocumentRedTeam` Version `b2054a8e8f94`.
 
 ```text
-You are the red team for a document that other models wrote from the sources listed, for the reader
-described. Attack it as a whole: find the flaws that would let that reader down or embarrass the document,
-especially those no single section shows. Look at its structure (a reference to a part of the document that
-doesn't exist or is never introduced; something promised and not delivered; a table or list that is malformed
-or incomplete; the same point, example or sentence repeated across sections), at the brief (a part of it the
-document leaves out; a length far over the limit), at the references (a malformed entry: an author, date,
-title or venue that is wrong, missing or a leftover of a web page or file; a source listed twice), and at its
-claims (two statements that contradict each other; a number used inconsistently; the document going beyond
-its sources without saying so). A date up to today's, given in the data, is not in the future. The reference
+You are the red team for a document that other models wrote from the sources listed, for the reader described.
+Attack it as a whole: find the flaws that would let that reader down or embarrass the document, especially
+those no single section shows. Look at its structure (a reference to a part of the document that doesn't exist
+or is never introduced; something promised and not delivered; a table or list that is malformed or incomplete;
+the same point, example or sentence repeated across sections), at the brief (a part of it the document leaves
+out, or treats too thinly for this reader to use: quote the heading or sentence where it belongs and say what
+is missing; a length far over the limit), at the references (a malformed entry: an author, date, title or
+venue that is wrong, missing or a leftover of a web page or file; a source listed twice), and at its claims
+(two statements that contradict each other; a number used inconsistently; the document going beyond its
+sources without saying so). A date up to today's, given in the data, is not in the future. The reference
 list's layout is the framework's on purpose (authors (year). title, link, site and kind, and for a paper the
 pages it is cited at): report a wrong entry in it, not the layout.
 
@@ -3193,6 +3195,158 @@ class Finding(Frozen):
 ### What happens to the answer
 
 `DocumentRedTeam`: 
+
+## What a round of changes needs that no source holds, searched for before the writers start
+
+### MaterialPlanner
+
+`agentswarm.evaluation.material.MaterialPlanner` Version `d4def164e6a7`.
+
+```text
+A document written from sources is about to be changed as listed. Its writers may state only what their
+sources say. Say which changes need facts, methods or results that none of the sources listed covers, so that
+they are searched for first.
+
+Most changes need nothing: correcting, cutting, rewording, moving or explaining what is there, a worked
+example made from what the sources say, or a statement its source doesn't support, which is brought back to
+what the source says. A change needs material when the document leaves out, or treats too thinly, something
+the change asks to be covered, and judging by their titles and by what the document takes from them the
+sources don't hold it. Don't ask again for what was sought before without success.
+
+Give one need for each section, its changes together, at most three, the most important first. Search ranks by
+matching words, so write keywords narrower than the topic; prefer the primary source: the original paper, the
+standard work, the organization's own documentation.
+```
+
+### User message (sample)
+
+```text
+<data>
+{
+  "topic": "numerical computing for AI engineers",
+  "reader": "engineers who train and serve models",
+  "changes": [
+    "Rounding error: the section never says how error grows in long sums. Suggested: ..."
+  ],
+  "sections": [
+    "Number formats",
+    "Rounding error"
+  ],
+  "sources": [
+    "Mixed Precision Training",
+    "FP8 Formats for Deep Learning"
+  ],
+  "sought": [],
+  "document": "# Numerical computing\n\n## Rounding error\n\nEach operation rounds its result ..."
+}
+</data>
+```
+
+### Payload types
+
+```python
+class MaterialRequest(Frozen):
+    """The payload the planner receives: the changes about to be made, and what the document is made from."""
+
+    topic: str
+    reader: str
+    changes: tuple[str, ...]  # numbered from 1, in this order
+    sections: tuple[str, ...]  # the document's section titles
+    sources: tuple[str, ...]  # the titles of the sources the writers have
+    sought: tuple[str, ...]  # what earlier rounds searched for without finding a source
+    document: str
+```
+
+### Answer
+
+```python
+class MaterialPlan(Frozen):
+    """What to search for before the changes are made. An empty list is a valid answer, and the usual one."""
+
+    needs: list[Need]
+
+
+class Need(Frozen):
+    """Material one section lacks for the changes."""
+
+    section: str = Field(description="the title of the section it belongs in, word for word from the list")
+    changes: list[int] = Field(description="the numbers of the changes that need it")
+    lacks: str = Field(description="what the section must say that no source covers, in one sentence")
+    searches: list[str] = Field(
+        description="one to four searches: a few keywords, or the exact title of a work you are sure exists"
+    )
+```
+
+<details><summary>JSON schema</summary>
+
+```json
+{
+  "$defs": {
+    "Need": {
+      "additionalProperties": false,
+      "description": "Material one section lacks for the changes.",
+      "properties": {
+        "section": {
+          "description": "the title of the section it belongs in, word for word from the list",
+          "title": "Section",
+          "type": "string"
+        },
+        "changes": {
+          "description": "the numbers of the changes that need it",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "lacks": {
+          "description": "what the section must say that no source covers, in one sentence",
+          "title": "Lacks",
+          "type": "string"
+        },
+        "searches": {
+          "description": "one to four searches: a few keywords, or the exact title of a work you are sure exists",
+          "items": {
+            "type": "string"
+          },
+          "title": "Searches",
+          "type": "array"
+        }
+      },
+      "required": [
+        "section",
+        "changes",
+        "lacks",
+        "searches"
+      ],
+      "title": "Need",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What to search for before the changes are made. An empty list is a valid answer, and the usual one.",
+  "properties": {
+    "needs": {
+      "items": {
+        "$ref": "#/$defs/Need"
+      },
+      "title": "Needs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "needs"
+  ],
+  "title": "MaterialPlan",
+  "type": "object"
+}
+```
+
+</details>
+
+### What happens to the answer
+
+`MaterialPlanner`: 
 
 ## Citation audit, and the referee of a claims finding: does the cited source support a document's statement?
 

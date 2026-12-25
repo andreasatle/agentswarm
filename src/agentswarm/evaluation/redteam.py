@@ -93,15 +93,16 @@ class RedTeamReport(Frozen):
 
 class DocumentRedTeam:
     INSTRUCTIONS = """\
-You are the red team for a document that other models wrote from the sources listed, for the reader
-described. Attack it as a whole: find the flaws that would let that reader down or embarrass the document,
-especially those no single section shows. Look at its structure (a reference to a part of the document that
-doesn't exist or is never introduced; something promised and not delivered; a table or list that is malformed
-or incomplete; the same point, example or sentence repeated across sections), at the brief (a part of it the
-document leaves out; a length far over the limit), at the references (a malformed entry: an author, date,
-title or venue that is wrong, missing or a leftover of a web page or file; a source listed twice), and at its
-claims (two statements that contradict each other; a number used inconsistently; the document going beyond
-its sources without saying so). A date up to today's, given in the data, is not in the future. The reference
+You are the red team for a document that other models wrote from the sources listed, for the reader described.
+Attack it as a whole: find the flaws that would let that reader down or embarrass the document, especially
+those no single section shows. Look at its structure (a reference to a part of the document that doesn't exist
+or is never introduced; something promised and not delivered; a table or list that is malformed or incomplete;
+the same point, example or sentence repeated across sections), at the brief (a part of it the document leaves
+out, or treats too thinly for this reader to use: quote the heading or sentence where it belongs and say what
+is missing; a length far over the limit), at the references (a malformed entry: an author, date, title or
+venue that is wrong, missing or a leftover of a web page or file; a source listed twice), and at its claims
+(two statements that contradict each other; a number used inconsistently; the document going beyond its
+sources without saying so). A date up to today's, given in the data, is not in the future. The reference
 list's layout is the framework's on purpose (authors (year). title, link, site and kind, and for a paper the
 pages it is cited at): report a wrong entry in it, not the layout.
 
