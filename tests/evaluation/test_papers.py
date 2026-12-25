@@ -31,6 +31,7 @@ from agentswarm.evaluation.papers import (
     ThreadExcerpt,
     WebPage,
     WiderTitles,
+    WideSearch,
     WikipediaSearch,
 )
 from agentswarm.llm.workers import Toolbox
@@ -1716,3 +1717,41 @@ class TestThreadExcerpt:
         )
         excerpt = ThreadExcerpt(8000).excerpt(text, [self.THREAD, "How is data deduplicated with MinHash?"])
         assert self.ANSWER in excerpt and other in excerpt
+
+
+class TestWideSearch:
+    PAGES = (
+        b'{"results": [{"url": "https://a.org/1", "title": "Page one"},'
+        b'{"url": "https://a.org/2", "title": "Page two"}]}'
+    )
+
+    def wide(self, *indexes: FakeSearch) -> WideSearch:
+        class Canned(WideSearch):
+            def post(self, path: str, body: BaseModel) -> bytes:
+                return TestWideSearch.PAGES
+
+        return Canned(OpenAlexSearch(), (), indexes)
+
+    def test_each_query_finds_papers_and_pages_in_turn(self) -> None:
+        found = self.wide(FakeSearch({"naps": [paper("W1")]})).search("naps", 8)
+        assert [c.id for c in found] == ["W1", "web:https://a.org/1", "web:https://a.org/2"]
+
+    def test_an_index_that_refuses_leaves_the_query_to_the_next_and_the_web(self) -> None:
+        class Refusing(FakeSearch):
+            def search(self, query: str, limit: int) -> list[Candidate]:
+                raise OSError("429")
+
+        found = self.wide(Refusing({}), FakeSearch({"naps": [paper("2001.1")]})).search("naps", 8)
+        assert found[0].id == "2001.1" and len(found) == 3
+        assert len(self.wide(Refusing({})).search("naps", 8)) == 2
+
+    async def test_every_querys_best_comes_before_any_querys_second(self) -> None:
+        find, _ = finder([], FakeSearch({"a": [paper("1"), paper("2")], "b": [paper("3")]}))
+        assert [c.id for c in await find.ranked(["a", "b"])] == ["1", "3", "2"]
+
+    def test_a_page_and_an_index_record_of_one_title_are_one_work(self) -> None:
+        title = "The Accuracy of Floating Point Summation"
+        page = paper("web:x", title).model_copy(update={"site": "x.org", "pdfs": ()})
+        record = paper("W1", title.upper()).model_copy(update={"pdfs": ()})
+        assert PaperFinder.same(page, record)
+        assert not PaperFinder.same(page, page.model_copy(update={"id": "web:y"}))  # two pages

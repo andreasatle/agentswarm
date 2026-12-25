@@ -1193,9 +1193,7 @@ class Cli:
         write.add_argument("--reader", required=True, help="who it is for and what they know")
         write.add_argument("--budget", type=float, required=True, help="dollars for the whole run")
         write.add_argument("--name", help="the run's name (default: from the topic)")
-        write.add_argument(
-            "--source", choices=[s.value for s in PaperSource], default=PaperSource.OPENALEX.value
-        )
+        write.add_argument("--source", choices=[s.value for s in PaperSource], default=PaperSource.WIDE.value)
         write.add_argument("--words", type=int, help="the length cap (default: the policy's)")
         write.add_argument(
             "--url", action="append", default=[], help="a page to include as it is (repeatable)"

@@ -159,7 +159,7 @@ class Studio:
         topic: Annotated[str, Form()],
         reader: Annotated[str, Form()],
         budget: Annotated[str, Form()],
-        source: Annotated[str, Form()] = PaperSource.OPENALEX.value,
+        source: Annotated[str, Form()] = PaperSource.WIDE.value,
         words: Annotated[str, Form()] = "",
         name: Annotated[str, Form()] = "",
         urls: Annotated[str, Form()] = "",
@@ -469,7 +469,7 @@ class Studio:
             "new.html",
             values=values,
             error=error,
-            sources=list(PaperSource),
+            sources=sorted(PaperSource, key=lambda s: s is not PaperSource.WIDE),  # the default first
             default_words=self._policy.words,
             default_budget=self.BUDGET,
             steps=self.steps(words),

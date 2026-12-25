@@ -858,6 +858,34 @@ class TavilySearch(Fetching):
     NAMED = 0.8  # share of the title's longer words a result must name: not a paper that only cites it
 
 
+class WideSearch(TavilySearch):
+    """The open web and the paper indexes together, the studio's default (the user, 2026-12-25: one source
+    for a run is "very limited"). Searched on the web alone, a study the planner didn't name was found only if
+    some page about it ranked. Every query also goes to the first index that answers, a few papers to each
+    page of results; titles, downloads and records are the web search's, which knows both kinds."""
+
+    PAPERS: ClassVar[int] = 4  # papers for each query, beside the web's results
+
+    def __init__(
+        self, catalogue: Catalogue, papers: Sequence[PaperSearch], indexes: Sequence[PaperSearch]
+    ) -> None:
+        super().__init__(catalogue, papers=papers)
+        self._indexes = tuple(indexes)  # for keywords: the next is asked when one is down or refuses
+
+    def search(self, query: str, limit: int) -> list[Candidate]:
+        """A paper, then a page, and so on: of a paper found both ways the index's record is kept."""
+        pages = super().search(query, limit)
+        papers = self.indexed(query, min(limit, self.PAPERS))
+        pairs = itertools.zip_longest(papers, pages)
+        return [found for pair in pairs for found in pair if found is not None]
+
+    def indexed(self, query: str, limit: int) -> list[Candidate]:
+        for index in self._indexes:
+            with contextlib.suppress(OSError, ValueError):
+                return index.search(query, limit)
+        return []
+
+
 class PageMetadata(Frozen):
     """What a page or PDF says about itself; each field empty where it says nothing."""
 
@@ -1479,13 +1507,29 @@ class PaperSource(StrEnum):
     OPENALEX = "openalex"  # every field
     ARXIV = "arxiv"  # machine learning, physics, maths: every paper open
     WIKIPEDIA = "wikipedia"  # background for topics papers don't cover: places, history, art
+    WIDE = "web-and-papers"  # the web and the paper indexes together: a run's default
     WEB = "web"  # the open web through a search API: official sites, institutions, press, guides
 
     @property
     def queries(self) -> int:
         """Queries a search plan writes: the web needs one or two for every thread of a request (getting
         around, prices, what to see), a scholarly index fewer, each finding many papers."""
-        return 8 if self is PaperSource.WEB else PaperFinder.QUERIES
+        return 8 if self in (PaperSource.WEB, PaperSource.WIDE) else PaperFinder.QUERIES
+
+    @property
+    def label(self) -> str:
+        """The choice as the studio's form names it."""
+        match self:
+            case PaperSource.WIDE:
+                return "the web and papers"
+            case PaperSource.WEB:
+                return "the web"
+            case PaperSource.OPENALEX:
+                return "papers from every field (OpenAlex)"
+            case PaperSource.ARXIV:
+                return "papers in computing, physics and maths (arXiv)"
+            case PaperSource.WIKIPEDIA:
+                return "Wikipedia"
 
     def search(self) -> PaperSearch:
         match self:
@@ -1495,6 +1539,10 @@ class PaperSource(StrEnum):
                 return WiderTitles(ArxivSearch(), (OpenAlexSearch(),), OpenAlexSearch(), self.pdf_finder())
             case PaperSource.WIKIPEDIA:
                 return WikipediaSearch()
+            case PaperSource.WIDE:
+                openalex, arxiv = OpenAlexSearch(), ArxivSearch()
+                wide = WideSearch(openalex, papers=(arxiv, openalex), indexes=(openalex, arxiv))
+                return WiderTitles(wide, (), openalex, wide)
             case PaperSource.WEB:
                 web = TavilySearch(OpenAlexSearch(), papers=(ArxivSearch(), OpenAlexSearch()))
                 return WiderTitles(web, (), OpenAlexSearch(), web)
@@ -2001,7 +2049,9 @@ change what the document can say."""
     PER_QUERY = 8
     KNOWN = 10
     TITLE_RESULTS = 3  # results offered for a named title no index has, searched as a query
-    CANDIDATES = 40  # known titles first; 2026-10-18: about 80 full abstracts cost $0.15 a pick on Sonnet
+    # known titles first, then each query's best, its second best and so on: the first queries' results filled
+    # the list, and the last threads' were cut unseen. 2026-10-18: 80 full abstracts cost $0.15 on Sonnet
+    CANDIDATES = 60
     ABSTRACT = 600  # characters of each abstract the picker reads
     # follow-up rounds at most, a ceiling: the search stops sooner when it stalls. It
     # was 2, and ai-security's 12 threads stopped at 6 covered while still rising; the rest added by hand
@@ -2065,9 +2115,8 @@ change what the document can say."""
             known = await asyncio.to_thread(self._search.titled, title)
             if known is not None:
                 self.add(found, known)
-        for query in planned.queries[: self._queries]:
-            for candidate in await asyncio.to_thread(self._search.search, query, self.PER_QUERY):
-                self.add(found, candidate)
+        for candidate in await self.ranked(planned.queries[: self._queries]):
+            self.add(found, candidate)
         return list(found.values())[: self.CANDIDATES]
 
     async def searched(self, follow: FollowUp) -> list[Candidate]:
@@ -2089,27 +2138,36 @@ change what the document can say."""
             # title is searched, and its first few results offered
             for candidate in await asyncio.to_thread(self._search.search, title, self.TITLE_RESULTS):
                 self.add(new, candidate)
-        for query in list(dict.fromkeys(follow.queries))[: self.FOLLOW_UPS]:
-            for candidate in await asyncio.to_thread(self._search.search, query, self.PER_QUERY):
-                self.add(new, candidate)
+        for candidate in await self.ranked(list(dict.fromkeys(follow.queries))[: self.FOLLOW_UPS]):
+            self.add(new, candidate)
         self._found.update(new)
         return list(new.values())[: self.CANDIDATES]
 
+    async def ranked(self, queries: Sequence[str]) -> list[Candidate]:
+        """The queries' results, every query's first before any one's second."""
+        results = [await asyncio.to_thread(self._search.search, q, self.PER_QUERY) for q in queries]
+        return [c for rank in itertools.zip_longest(*results) for c in rank if c is not None]
+
+    @staticmethod
+    def same(one: Candidate, other: Candidate) -> bool:
+        """Whether two candidates are one work: by id, by a PDF link, or, where an index gave one of them, by
+        the whole title. Two pages of one title may be two pages."""
+        if one.id == other.id or set(one.pdfs) & set(other.pdfs):
+            return True
+        words = Fetching.words(one.title)
+        indexed = not (one.site and other.site)
+        return indexed and len(words) >= 4 and words == Fetching.words(other.title)
+
     def add(self, found: dict[str, Candidate], candidate: Candidate) -> None:
-        """A candidate kept unless found before, by its id or a PDF link: a paper looked up by its title on
+        """A candidate kept unless found before: a paper looked up by its title on
         arXiv is the same paper as a web result for its arXiv page, under another id."""
-        links = set(candidate.pdfs)
-        if self.earlier(candidate) is not None or candidate.id in found:
-            return
-        if any(links & set(c.pdfs) for c in found.values()):
+        if self.earlier(candidate) is not None or any(self.same(candidate, c) for c in found.values()):
             return
         found[candidate.id] = candidate
 
     def earlier(self, candidate: Candidate) -> Candidate | None:
-        """The same work as an earlier search found it, by its id or a PDF link."""
-        links = set(candidate.pdfs)
-        same = (c for c in self._found.values() if c.id == candidate.id or links & set(c.pdfs))
-        return next(same, None)
+        """The same work as an earlier search found it."""
+        return next((c for c in self._found.values() if self.same(candidate, c)), None)
 
     def shown(self, candidates: Sequence[Candidate]) -> tuple[Candidate, ...]:
         """As the picker sees them: abstracts cut, no links. Picked whether or not they download (2026-10-18:

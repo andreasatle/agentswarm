@@ -28,7 +28,7 @@
       <label class="field">
         <span>Sources from</span>
         <select name="source">
-          {% for s in sources %}<option value="{{ s.value }}"{% if values.source == s.value %} selected{% endif %}>{{ s.value }}</option>{% endfor %}
+          {% for s in sources %}<option value="{{ s.value }}"{% if values.source == s.value %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
         </select>
       </label>
     </div>
