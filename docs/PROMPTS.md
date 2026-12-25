@@ -3762,6 +3762,7 @@ class Candidate(Frozen):
         (principia-to-lean, 2026-11-22). A cut title keeps its ellipsis: it is all the search gave."""
         own = " ".join(title.split())
         own = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", own) or own
+        own = re.sub(r"^Paper page - ", "", own) or own  # Hugging Face's page of a paper
         own = re.sub(r"^GitHub - [\w.-]+/[\w.-]+:\s*", "", own) or own  # a repository's page (moe-systems-4)
         separators = list(cls.SEPARATOR.finditer(own))
         label = own[separators[-1].end() :] if separators else ""

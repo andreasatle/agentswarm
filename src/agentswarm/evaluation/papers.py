@@ -162,6 +162,7 @@ class Candidate(Frozen):
         (principia-to-lean, 2026-11-22). A cut title keeps its ellipsis: it is all the search gave."""
         own = " ".join(title.split())
         own = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", own) or own
+        own = re.sub(r"^Paper page - ", "", own) or own  # Hugging Face's page of a paper
         own = re.sub(r"^GitHub - [\w.-]+/[\w.-]+:\s*", "", own) or own  # a repository's page (moe-systems-4)
         separators = list(cls.SEPARATOR.finditer(own))
         label = own[separators[-1].end() :] if separators else ""
@@ -961,7 +962,8 @@ class WebPage(Fetching):
         page = data.decode("utf-8", "replace")
         metas = cls.metas(page)
         linked = cls.linked(page)
-        title = next((v for key in cls.TITLES for k, v in metas if k == key and v), "") or linked.title
+        titles = [v for key in cls.TITLES for k, v in metas if k == key and v]
+        title = next((t for t in titles if cls.own(t, page)), "") or linked.title
         authors: tuple[str, ...] = ()
         for key in cls.AUTHORS:
             authors = tuple(
@@ -984,6 +986,15 @@ class WebPage(Fetching):
             # a repository's owner before the site's name: "deepseek-ai", not "GitHub"
             organisation=owner.group(1) if owner else linked.organisation or named,
         )
+
+    @classmethod
+    def own(cls, title: str, page: str) -> bool:
+        """Whether a title in the metadata is the page's and not the site's banner: it shares a word with
+        what the browser shows. A blog gave "Michael Brenndoerfer | Data & AI, Private Equity, Technology" as
+        every article's citation_title (numerical-computing, 2026-12-25)."""
+        shown = cls.TITLE.search(page)
+        words = set(Fetching.words(html.unescape(shown.group(1)))) if shown else set[str]()
+        return not words or bool(words & {w for w in Fetching.words(title) if len(w) > 2})
 
     @classmethod
     def linked(cls, page: str) -> PageMetadata:
@@ -1286,6 +1297,11 @@ class Originals:
     THIN: ClassVar[int] = 600  # words: a shorter text is a summary, an abstract or a poster, not a work
     LONGER: ClassVar[int] = 2  # times the words of the text it takes the place of
     TRIED: ClassVar[int] = 5  # texts fetched for one work at most
+    # another site's page of an arXiv paper, its abstract only (huggingface.co/papers/2010.06192, cited as
+    # "Paper page" by numerical-computing, 2026-12-25)
+    ARXIV_PAGE: ClassVar[re.Pattern[str]] = re.compile(
+        r"(?:huggingface\.co/papers|alphaxiv\.org/\w+)/(\d{4}\.\d{4,5})"
+    )
     ARXIV_LINK: ClassVar[re.Pattern[str]] = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})")
 
     def __init__(
@@ -1326,7 +1342,7 @@ class Originals:
     def candidates(self, paper: Candidate, text: str, refused: bool) -> Iterator[Candidate]:
         """The works a thin text stands for, one link each: the arXiv papers it links to and names, then the
         paper itself wherever the catalogue or the web has it (`refused`: its own links were tried)."""
-        for id in dict.fromkeys(self.ARXIV_LINK.findall(text)):
+        for id in dict.fromkeys((*self.ARXIV_PAGE.findall(paper.page), *self.ARXIV_LINK.findall(text))):
             linked = self.quietly(lambda id=id: self._arxiv.numbered(id))
             if linked is not None and ReadingFolder.letters(linked.title) in ReadingFolder.letters(text):
                 yield linked

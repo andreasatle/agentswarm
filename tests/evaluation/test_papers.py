@@ -756,6 +756,14 @@ class TestWebPage:
             "https://x.net", b'<meta name="DC.creator" content="Irvine, A. D.">'
         ).authors == ("A. D. Irvine",)
 
+    def test_a_sites_banner_is_not_the_articles_title(self) -> None:
+        page = (
+            b"<title>Debugging Training \xe2\x80\x94 A Book</title>"
+            b'<meta name="citation_title" content="Ann Lee | Data &amp; AI, Technology" />'
+            b'<meta property="og:title" content="Debugging Training" />'
+        )
+        assert WebPage.metadata("https://x.net", page).title == "Debugging Training"
+
     def test_a_named_source_is_dated_by_its_own_metadata_not_the_day_it_was_fetched(self) -> None:
         nature = b'<meta name="dc.date" content="2023-12-14"/>'
         nature += b'<meta name="citation_publication_date" content="2024/01"/>'
@@ -1278,6 +1286,21 @@ class TestOriginals:
         assert better is not None and better[0] == study and (tmp_path / better[1]).is_file()
         (tmp_path / "b.txt").write_text(f"{text} {self.LONG}")
         assert found.of(blog, tmp_path, "b.txt") is None  # long enough itself
+
+    def test_another_sites_page_of_an_arxiv_paper_gives_way_to_the_paper(self, tmp_path: Path) -> None:
+        study = paper("2010.06192", "Revisiting BFloat16 Training").model_copy(update={"pdfs": ("whole",)})
+        assert Candidate.web_title(f"Paper page - {study.title}") == study.title
+        page = paper("web:hf", study.title).model_copy(
+            update={
+                "site": "huggingface.co",
+                "kind": "txt",
+                "page": "https://huggingface.co/papers/2010.06192",
+            }
+        )
+        (tmp_path / "hf.txt").write_text(f"# {study.title}\n\nThe abstract.")
+        found = self.originals(study, texts={"whole": f"{study.title}\n{self.LONG}"})
+        better = found.of(page, tmp_path, "hf.txt")
+        assert better is not None and better[0] == study
 
     def test_a_poster_or_an_abstract_gives_way_only_to_the_longer_text_of_that_work(
         self, tmp_path: Path
