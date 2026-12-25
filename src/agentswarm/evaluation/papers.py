@@ -1341,9 +1341,17 @@ class Originals:
         pages = self.quietly(lambda: web.search(record.title, self.TRIED)) if web is not None else None
         wanted = Fetching.words(record.title)
         for page in pages or ():
-            if Fetching.words(page.title)[: len(wanted)] == wanted and page.page != paper.page:
+            if self.titled(page.title, wanted) and page.page != paper.page:
                 # its text, under the record's names: the page is where it was read
                 yield record.model_copy(update={"pdfs": (), "kind": "txt", "page": page.page, "id": page.id})
+
+    @staticmethod
+    def titled(title: str, wanted: list[str]) -> bool:
+        """Whether a page's title is the work's, whole or before a site's label (" - PMC"). One that goes on
+        is another text: a LinkedIn article, "Defeating Nondeterminism in LLM Inference: Same Prompt, Same
+        Answer…", was kept as the lab's own under its authors (numerical-computing, 2026-12-25)."""
+        ends = (len(title), *(label.start() for label in Candidate.SEPARATOR.finditer(title)))
+        return any(Fetching.words(title[:end]) == wanted for end in ends)
 
     @staticmethod
     def quietly[T](lookup: Callable[[], T]) -> T | None:
@@ -1937,6 +1945,7 @@ change what the document can say."""
         self._reader = reader  # a downloaded source's text, for the coverage check
         self._queries = queries or self.QUERIES
         self._found: dict[str, Candidate] = {}  # every candidate as found, PDF links included
+        self._picked: set[str] = set()  # the ids of those picked, downloaded or not
         self._threads: tuple[str, ...] = ()  # the threads the query plan listed, for the picker to cover
         self._stronger: dict[str, FollowUp] = {}  # what would answer a thread on stronger evidence
         self._held: set[str] = set()  # the titles of the works downloaded, in letters only
@@ -1965,12 +1974,18 @@ change what the document can say."""
         return list(found.values())[: self.CANDIDATES]
 
     async def searched(self, follow: FollowUp) -> list[Candidate]:
-        """The candidates the follow-up titles and queries find that no earlier search found."""
+        """The candidates the follow-up titles and queries find that no earlier search found, and the works
+        named by title that one did but nobody picked. Until 2026-12-25 those were left out unsaid: the bf16
+        study and Gupta's on stochastic rounding, named twice each for a gap (numerical-computing)."""
         new: dict[str, Candidate] = {}
         for title in list(dict.fromkeys(follow.known))[: self.KNOWN]:
             known = await asyncio.to_thread(self._search.titled, title)
             if known is not None:
-                self.add(new, known)
+                earlier = self.earlier(known)
+                if earlier is None:
+                    self.add(new, known)
+                elif earlier.id not in self._picked:
+                    new[earlier.id] = earlier
                 continue
             # No index has it: a report, a results page or a standard, not a paper (ai-security, 2026-12-11:
             # the OWASP Top 10 2025 and DARPA's AIxCC results were named, dropped, and added by hand); the
@@ -1986,12 +2001,18 @@ change what the document can say."""
     def add(self, found: dict[str, Candidate], candidate: Candidate) -> None:
         """A candidate kept unless found before, by its id or a PDF link: a paper looked up by its title on
         arXiv is the same paper as a web result for its arXiv page, under another id."""
-        if candidate.id in found or candidate.id in self._found:
-            return
         links = set(candidate.pdfs)
-        if any(links & set(c.pdfs) for c in (*self._found.values(), *found.values())):
+        if self.earlier(candidate) is not None or candidate.id in found:
+            return
+        if any(links & set(c.pdfs) for c in found.values()):
             return
         found[candidate.id] = candidate
+
+    def earlier(self, candidate: Candidate) -> Candidate | None:
+        """The same work as an earlier search found it, by its id or a PDF link."""
+        links = set(candidate.pdfs)
+        same = (c for c in self._found.values() if c.id == candidate.id or links & set(c.pdfs))
+        return next(same, None)
 
     def shown(self, candidates: Sequence[Candidate]) -> tuple[Candidate, ...]:
         """As the picker sees them: abstracts cut, no links. Picked whether or not they download (2026-10-18:
@@ -2042,6 +2063,7 @@ change what the document can say."""
                     held = held.model_copy(update={"standing": paper.standing})
                 covers = self.thread(paper.covers)
                 picked.append(Found(paper=held, why=paper.why, covers=covers, file=None))
+        self._picked |= {f.paper.id for f in picked[:papers]}
         return picked[:papers]
 
     def thread(self, number: int | None) -> str:
@@ -2216,6 +2238,7 @@ change what the document can say."""
         self._threads = self._given or folder.threads
         for f in folder.papers:  # found before: not offered again
             self._found[f.paper.id] = f.paper
+            self._picked.add(f.paper.id)
         lines = tuple(dict.fromkeys(" ".join(a.split()) for a in asked if a.strip()))
         follow = FollowUp(queries=lines, known=lines)
         new = await self.searched(follow)

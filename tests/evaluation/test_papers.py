@@ -1315,6 +1315,20 @@ class TestOriginals:
         assert kept.file is not None and kept.words == 4 and kept.paper.authors == review.authors
         assert kept.paper.page == page.page and kept.paper.reference("r").venue == ""
 
+    def test_a_page_whose_title_goes_on_is_another_text(self) -> None:
+        wanted = ["defeating", "nondeterminism"]
+        for title in (
+            "Defeating Nondeterminism",
+            "Defeating Nondeterminism - PMC",
+            "Defeating Nondeterminism | A | B",
+        ):
+            assert Originals.titled(title, wanted)
+        for title in (
+            "Defeating Nondeterminism: Same Prompt, Same Answer",
+            "Defeating Nondeterminism in Practice",
+        ):
+            assert not Originals.titled(title, wanted)
+
 
 class TestCoverageKept:
     """A passage plain code found in its source stays found: the coverage check is a sampled model, and the
@@ -1493,6 +1507,27 @@ class TestKnownTitles:
         )
         await PaperFinder(worker, search, reader=FakeReader()).find("AI security", "ML", 5, tmp_path)
         assert [c.id for c in picks[1].candidates] == ["web:aicyberchallenge"]
+
+    async def test_a_named_title_found_before_but_not_picked_is_offered_again(self, tmp_path: Path) -> None:
+        asked: list[BaseModel] = []
+        quote = "costs 9.50 euros and lasts"
+        fares = ThreadAnswer(thread=1, file="author-2024-fares.pdf", quote=quote)
+        coverage = [
+            Coverage(threads=[fares, ThreadAnswer(thread=2, known=["Fares", "Self-Preference Bias"])]),
+            Coverage(threads=[fares]),
+        ]
+        worker, picks = TestFollowUp().worker(coverage, asked)
+        pdf = ("https://arxiv.org/pdf/2410.21819",)
+        bias = paper("2410.21819", "Self-Preference Bias").model_copy(update={"pdfs": pdf})
+        page = paper("web:bias", "Self-Preference Bias").model_copy(update={"pdfs": pdf})
+        search = TextSearch(
+            {"vaporetto": [paper("fares", "Fares"), page]},
+            {**TestFollowUp.TEXTS, "web:bias": "A judge's own text."},
+            {"Self-Preference Bias": bias, "Fares": paper("fares", "Fares")},
+        )
+        await PaperFinder(worker, search, reader=FakeReader()).find("judges", "ML", 1, tmp_path)
+        assert [c.id for c in picks[0].candidates] == ["fares", "web:bias"]
+        assert [c.id for c in picks[1].candidates] == ["web:bias"]  # not the one held already
 
 
 class TestWiderTitles:
