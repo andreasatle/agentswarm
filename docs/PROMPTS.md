@@ -3200,7 +3200,7 @@ class Finding(Frozen):
 
 ### MaterialPlanner
 
-`agentswarm.evaluation.material.MaterialPlanner` Version `d4def164e6a7`.
+`agentswarm.evaluation.material.MaterialPlanner` Version `d9c5795f5218`.
 
 ```text
 A document written from sources is about to be changed as listed. Its writers may state only what their
@@ -3213,9 +3213,9 @@ what the source says. A change needs material when the document leaves out, or t
 the change asks to be covered, and judging by their titles and by what the document takes from them the
 sources don't hold it. Don't ask again for what was sought before without success.
 
-Give one need for each section, its changes together, at most three, the most important first. Search ranks by
-matching words, so write keywords narrower than the topic; prefer the primary source: the original paper, the
-standard work, the organization's own documentation.
+Give one need for each thing missing, with the sections it belongs in, at most three, the most important
+first. Search ranks by matching words, so write keywords narrower than the topic; prefer the primary
+source: the original paper, the standard work, the organization's own documentation.
 ```
 
 ### User message (sample)
@@ -3267,11 +3267,14 @@ class MaterialPlan(Frozen):
 
 
 class Need(Frozen):
-    """Material one section lacks for the changes."""
+    """Material the document lacks for the changes."""
 
-    section: str = Field(description="the title of the section it belongs in, word for word from the list")
+    sections: list[str] = Field(
+        description="the titles of the sections it belongs in, word for word from the list: usually one, "
+        "more only where each has to state something from it"
+    )
     changes: list[int] = Field(description="the numbers of the changes that need it")
-    lacks: str = Field(description="what the section must say that no source covers, in one sentence")
+    lacks: str = Field(description="what the document must say that no source covers, in one sentence")
     searches: list[str] = Field(
         description="one to four searches: a few keywords, or the exact title of a work you are sure exists"
     )
@@ -3284,12 +3287,15 @@ class Need(Frozen):
   "$defs": {
     "Need": {
       "additionalProperties": false,
-      "description": "Material one section lacks for the changes.",
+      "description": "Material the document lacks for the changes.",
       "properties": {
-        "section": {
-          "description": "the title of the section it belongs in, word for word from the list",
-          "title": "Section",
-          "type": "string"
+        "sections": {
+          "description": "the titles of the sections it belongs in, word for word from the list: usually one, more only where each has to state something from it",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sections",
+          "type": "array"
         },
         "changes": {
           "description": "the numbers of the changes that need it",
@@ -3300,7 +3306,7 @@ class Need(Frozen):
           "type": "array"
         },
         "lacks": {
-          "description": "what the section must say that no source covers, in one sentence",
+          "description": "what the document must say that no source covers, in one sentence",
           "title": "Lacks",
           "type": "string"
         },
@@ -3314,7 +3320,7 @@ class Need(Frozen):
         }
       },
       "required": [
-        "section",
+        "sections",
         "changes",
         "lacks",
         "searches"

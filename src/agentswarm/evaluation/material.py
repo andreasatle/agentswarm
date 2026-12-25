@@ -29,11 +29,14 @@ class MaterialRequest(Frozen):
 
 
 class Need(Frozen):
-    """Material one section lacks for the changes."""
+    """Material the document lacks for the changes."""
 
-    section: str = Field(description="the title of the section it belongs in, word for word from the list")
+    sections: list[str] = Field(
+        description="the titles of the sections it belongs in, word for word from the list: usually one, "
+        "more only where each has to state something from it"
+    )
     changes: list[int] = Field(description="the numbers of the changes that need it")
-    lacks: str = Field(description="what the section must say that no source covers, in one sentence")
+    lacks: str = Field(description="what the document must say that no source covers, in one sentence")
     searches: list[str] = Field(
         description="one to four searches: a few keywords, or the exact title of a work you are sure exists"
     )
@@ -60,9 +63,9 @@ what the source says. A change needs material when the document leaves out, or t
 the change asks to be covered, and judging by their titles and by what the document takes from them the
 sources don't hold it. Don't ask again for what was sought before without success.
 
-Give one need for each section, its changes together, at most three, the most important first. Search ranks by
-matching words, so write keywords narrower than the topic; prefer the primary source: the original paper, the
-standard work, the organization's own documentation."""
+Give one need for each thing missing, with the sections it belongs in, at most three, the most important
+first. Search ranks by matching words, so write keywords narrower than the topic; prefer the primary
+source: the original paper, the standard work, the organization's own documentation."""
 
     def __init__(self, worker: Worker) -> None:
         self._worker = worker
@@ -74,8 +77,10 @@ standard work, the organization's own documentation."""
         for need in answer.needs:
             changes = [n for n in need.changes if 1 <= n <= len(request.changes)]
             searches = self.lines(need.searches)
-            if changes and searches and need.section in request.sections:
-                needs.append(need.model_copy(update={"changes": changes, "searches": searches}))
+            sections = [s for s in dict.fromkeys(need.sections) if s in request.sections]
+            if changes and searches and sections:
+                kept = {"changes": changes, "searches": searches, "sections": sections}
+                needs.append(need.model_copy(update=kept))
         return tuple(needs[: self.MOST])
 
     @classmethod

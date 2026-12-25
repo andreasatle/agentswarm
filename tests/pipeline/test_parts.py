@@ -210,7 +210,12 @@ class TestGather:
         return SourceStage().gather(folder, Policy.load(), revision, "you"), finder
 
     def need(self, section: str, changes: list[int]) -> Need:
-        return Need(section=section, changes=changes, lacks="Error in sums.", searches=[" pairwise  sum "])
+        return Need(
+            sections=[section, "Nowhere"],
+            changes=changes,
+            lacks="Error in sums.",
+            searches=[" pairwise  sum "],
+        )
 
     def test_what_is_found_goes_to_the_section_that_lacked_it_and_so_does_the_instruction(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

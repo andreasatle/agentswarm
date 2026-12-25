@@ -216,8 +216,8 @@ class SourceStage:
         return found.render()
 
     def gather(self, run: DocumentRun, policy: Policy, revision: Revision, by: str) -> Revision:
-        """Each thing the changes need is searched for on its own, so what is found goes to the section that
-        lacked it. An instruction that named no place goes to that section too, not to all of them."""
+        """Each thing the changes need is searched for on its own, so what is found goes to the sections that
+        lacked it. An instruction that named no place goes to the first of them, not to every section."""
         request = run.request
         if request.files or request.repository is not None or run.document is None:
             return revision  # the user's own documents, or a repository's: nothing is searched
@@ -247,11 +247,11 @@ class SourceStage:
                 )
             )
             files = found.rounds[-1].added
-            material.append(Material(section=need.section, lacks=need.lacks, files=files))
+            material += [Material(section=s, lacks=need.lacks, files=files) for s in need.sections]
             for n in need.changes:
                 at = n - 1 - len(changes)
                 if at >= 0 and UserRevisions.anywhere(instructions[at], titles):
-                    placed = UserChange(text=instructions[at], section=need.section)
+                    placed = UserChange(text=instructions[at], section=need.sections[0])
                     instructions[at] = placed.instruction()
         return revision.model_copy(update={"instructions": tuple(instructions), "material": tuple(material)})
 
@@ -446,7 +446,7 @@ class ProjectStage:
                     json.dumps([r.model_dump() for r in references], indent=1) + "\n",
                 )
             if level.has_changes():
-                level.commit(f"sources: {sum(len(m.files) for m in material)} found for the changes")
+                level.commit(f"sources: {len({f for m in material for f in m.files})} found for the changes")
         finally:
             level.remove()
         return tuple(supplies)

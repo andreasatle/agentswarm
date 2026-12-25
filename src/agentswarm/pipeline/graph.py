@@ -255,7 +255,7 @@ class DocumentPipeline:
             return blocked
         who = "you" if run.answer is None or run.answer.by is None else "the stand-in"
         supplied = self.apart(self._stages.sources.gather, run, self.policy(run), revision, who)
-        vain = tuple(m.lacks for m in supplied.material if not m.files)
+        vain = tuple(dict.fromkeys(m.lacks for m in supplied.material if not m.files))
         notes = [
             f"{m.section} lacked: {m.lacks} "
             + (f"Sources added: {', '.join(m.files)}" if m.files else "Searched; no source found")
