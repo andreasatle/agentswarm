@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -140,6 +141,20 @@ class TestPageStage:
         assert titled.heading == "Sleep: a short title"
         assert (tmp_path / "document.md").read_text().startswith("# Sleep: a short title\n\n## Replay\n")
         assert "<title>Sleep: a short title" in page.read_text()
+
+    def test_a_record_corrected_at_the_last_pause_reaches_the_page(self, tmp_path: Path) -> None:
+        folder = run(tmp_path)
+        folder.sources.mkdir()
+        asyncio.run(Steered(["higham"]).more("t", "r", ["sums"], "you", folder.sources, check=False))
+        config = ProjectConfig.load(ProjectStage(Ledger()).config(folder, Policy.load(), 1.0), hosted=True)
+        level = folder.board / "levels" / config.levels.base
+        (level / "sections").mkdir(parents=True)
+        (level / "sections" / "01-sums.md").write_text("## Sums\n\nPairwise sums keep it small [@higham].\n")
+        shutil.copytree(folder.project / "seed" / "docs", level / "docs")
+        records = folder.sources / ReadingFolder.RECORDS
+        records.write_text(records.read_text().replace('"title": "higham"', '"title": "Accurate Summation"'))
+        page = PageStage().publish(folder, Policy.load()).read_text()
+        assert "Pairwise sums keep it small" in page and "Accurate Summation" in page
 
 
 class TestSourceStage:

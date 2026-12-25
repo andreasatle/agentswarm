@@ -617,9 +617,21 @@ class PageStage:
 
     def publish(self, run: DocumentRun, policy: Policy) -> Path:
         assert run.document is not None
+        self.reassemble(run)
         if run.title is not None:
             self.retitle(run.document, run.title)
         return self._renderer.write(run.document, run.folder / "page.html", self.note(run))
+
+    @staticmethod
+    def reassemble(run: DocumentRun) -> None:
+        """The document put together again from its sections, so its references are the sources' records as
+        they are now: a record corrected at the last pause reached the page only through one more paid round
+        of changes (numerical-computing, 2026-12-25). The writers' text is the same."""
+        config = run.project / "project.yaml"
+        if run.document is None or not config.is_file():
+            return
+        level = run.board / "levels" / ProjectConfig.load(config, hosted=True).levels.base
+        DocumentAssembly.write(level, run.document, DocumentImport.recorded(run.sources))
 
     @staticmethod
     def retitle(document: Path, title: str) -> None:
