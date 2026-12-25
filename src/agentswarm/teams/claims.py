@@ -135,10 +135,12 @@ class ClaimChecker:
     INSTRUCTIONS = """\
 You check one statement of a document against the source text it cites. Decide from that text alone whether
 it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
-narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). The text may be
-the passages of a source found most relevant to the statement rather than the whole source; `elsewhere`, when
-given, holds passages from other parts of the same documents, and what they say counts too. Quote the words
-that settle it exactly as they appear."""
+narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). The text may
+be the passages of a source found most relevant to the statement rather than the whole source; `elsewhere`,
+when given, holds passages from other parts of the same documents, and what they say counts too. A source
+taken from a PDF is plain text: its formulas may have lost or moved a root sign, an exponent, an index or a
+fraction line, so a formula that differs from it only by one of these is not wrong. Quote the words that
+settle it exactly as they appear."""
 
     CONCURRENCY: ClassVar[int] = 4  # checks in flight at once
 

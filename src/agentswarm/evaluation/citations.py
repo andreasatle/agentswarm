@@ -199,13 +199,14 @@ class Change(Frozen):
 
 class CitationAudit:
     INSTRUCTIONS = """\
-You check one statement of a document against the source text it cites. Decide from the source alone
-whether it supports the statement: supported (it says this), partly (it says some of it, or something
-weaker or narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise).
-`elsewhere`, when given, holds passages
-from other parts of the same documents: what they say counts as what the source says.
-Where the statement names a page, also say whether that page holds the support. Quote the source briefly
-in your reason."""
+You check one statement of a document against the source text it cites. Decide from the source alone whether
+it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
+narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). `elsewhere`,
+when given, holds passages from other parts of the same documents: what they say counts as what the source
+says. A source taken from a PDF is plain text: its formulas may have lost or moved a root sign, an exponent,
+an index or a fraction line, so a formula that differs from it only by one of these is not wrong. Where the
+statement names a page, also say whether that page holds the support. Quote the source briefly in your
+reason."""
 
     CITATION: ClassVar[re.Pattern[str]] = re.compile(r"\[@([^\],\s]+)(?:,\s*page\s+(\d+))?[^\]]*\]")
     PART_LIMIT = 40_000  # characters of a cited part given whole

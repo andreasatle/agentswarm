@@ -3358,30 +3358,32 @@ class Need(Frozen):
 
 ### CitationAudit
 
-`agentswarm.evaluation.citations.CitationAudit` Version `f8b37a2695fb`.
+`agentswarm.evaluation.citations.CitationAudit` Version `ca7e51e5dce9`.
 
 ```text
-You check one statement of a document against the source text it cites. Decide from the source alone
-whether it supports the statement: supported (it says this), partly (it says some of it, or something
-weaker or narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise).
-`elsewhere`, when given, holds passages
-from other parts of the same documents: what they say counts as what the source says.
-Where the statement names a page, also say whether that page holds the support. Quote the source briefly
-in your reason.
+You check one statement of a document against the source text it cites. Decide from the source alone whether
+it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
+narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). `elsewhere`,
+when given, holds passages from other parts of the same documents: what they say counts as what the source
+says. A source taken from a PDF is plain text: its formulas may have lost or moved a root sign, an exponent,
+an index or a fraction line, so a formula that differs from it only by one of these is not wrong. Where the
+statement names a page, also say whether that page holds the support. Quote the source briefly in your
+reason.
 ```
 
 ### Referee
 
-`agentswarm.teams.referee.Referee` Version `f8b37a2695fb`.
+`agentswarm.teams.referee.Referee` Version `ca7e51e5dce9`.
 
 ```text
-You check one statement of a document against the source text it cites. Decide from the source alone
-whether it supports the statement: supported (it says this), partly (it says some of it, or something
-weaker or narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise).
-`elsewhere`, when given, holds passages
-from other parts of the same documents: what they say counts as what the source says.
-Where the statement names a page, also say whether that page holds the support. Quote the source briefly
-in your reason.
+You check one statement of a document against the source text it cites. Decide from the source alone whether
+it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
+narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). `elsewhere`,
+when given, holds passages from other parts of the same documents: what they say counts as what the source
+says. A source taken from a PDF is plain text: its formulas may have lost or moved a root sign, an exponent,
+an index or a fraction line, so a formula that differs from it only by one of these is not wrong. Where the
+statement names a page, also say whether that page holds the support. Quote the source briefly in your
+reason.
 ```
 
 ### User message (sample)
@@ -3497,15 +3499,17 @@ class CitationAnswer(Frozen):
 
 ### ClaimChecker
 
-`agentswarm.teams.claims.ClaimChecker` Version `fbf85b3143cc`.
+`agentswarm.teams.claims.ClaimChecker` Version `23731eead658`.
 
 ```text
 You check one statement of a document against the source text it cites. Decide from that text alone whether
 it supports the statement: supported (it says this), partly (it says some of it, or something weaker or
-narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). The text may be
-the passages of a source found most relevant to the statement rather than the whole source; `elsewhere`, when
-given, holds passages from other parts of the same documents, and what they say counts too. Quote the words
-that settle it exactly as they appear.
+narrower than the statement claims), or unsupported (it doesn't say this, or says otherwise). The text may
+be the passages of a source found most relevant to the statement rather than the whole source; `elsewhere`,
+when given, holds passages from other parts of the same documents, and what they say counts too. A source
+taken from a PDF is plain text: its formulas may have lost or moved a root sign, an exponent, an index or a
+fraction line, so a formula that differs from it only by one of these is not wrong. Quote the words that
+settle it exactly as they appear.
 ```
 
 ### User message (sample)
