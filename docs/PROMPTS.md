@@ -3200,7 +3200,7 @@ class Finding(Frozen):
 
 ### MaterialPlanner
 
-`agentswarm.evaluation.material.MaterialPlanner` Version `d9c5795f5218`.
+`agentswarm.evaluation.material.MaterialPlanner` Version `8ff46a417d48`.
 
 ```text
 A document written from sources is about to be changed as listed. Its writers may state only what their
@@ -3213,9 +3213,10 @@ what the source says. A change needs material when the document leaves out, or t
 the change asks to be covered, and judging by their titles and by what the document takes from them the
 sources don't hold it. Don't ask again for what was sought before without success.
 
-Give one need for each thing missing, with the sections it belongs in, at most three, the most important
-first. Search ranks by matching words, so write keywords narrower than the topic; prefer the primary
-source: the original paper, the standard work, the organization's own documentation.
+Give one need for each thing missing, with the sections it belongs in, at most six, the most important
+first; two changes about different things are two needs. Search ranks by matching words, so write keywords
+narrower than the topic; prefer the primary source: the original paper, the standard work, the
+organization's own documentation.
 ```
 
 ### User message (sample)

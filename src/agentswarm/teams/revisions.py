@@ -26,6 +26,7 @@ from agentswarm.core.domain import (
     TeamName,
 )
 from agentswarm.evaluation.redteam import DocumentRedTeam, Finding
+from agentswarm.teams.documents import SectionLayout
 from agentswarm.teams.review import ReviewCampaign
 
 
@@ -48,6 +49,7 @@ class Placed(Frozen):
     instructions: tuple[str, ...]  # the user's, in their words
     findings: tuple[Finding, ...]  # the red team's, kept by the user
     supplies: tuple[Supply, ...] = ()  # new sources, to write in what the section lacked
+    words: int = 0  # its length now, citations left out: what is added comes on top of it
 
 
 class Placement(Frozen):
@@ -152,7 +154,13 @@ class UserRevisions:
             p: tuple(s for s in supplies if s.section == cls.title(text)) for p, text in sections.items()
         }
         placed = tuple(
-            Placed(section=p, instructions=tuple(asked[p]), findings=tuple(fixed[p]), supplies=given[p])
+            Placed(
+                section=p,
+                instructions=tuple(asked[p]),
+                findings=tuple(fixed[p]),
+                supplies=given[p],
+                words=SectionLayout.length(sections[p]),
+            )
             for p in sections
             if asked[p] or fixed[p] or given[p]
         )
@@ -189,7 +197,7 @@ class UserRevisions:
             tasks.append(task)
             assigned = ReviewCampaign.assignment(placed.section, views)
             if assigned is not None:
-                section = self.supplied(assigned.section, placed.supplies)
+                section = self.supplied(assigned.section, placed.supplies, placed.words)
                 events.append(SectionAssigned(artifact=task, path=placed.section, section=section))
             events.append(Sized(artifact=task, fits=True))
         self._board.append(events)
@@ -198,11 +206,14 @@ class UserRevisions:
     ROOM: ClassVar[int] = 250  # words a section may grow by for each thing it lacked
 
     @classmethod
-    def supplied(cls, section: OutlineEntry, supplies: Sequence[Supply]) -> OutlineEntry:
-        """The section with its new sources and the room to use them; once, if the round is tried again."""
-        sources, words = section.sources, section.words
+    def supplied(cls, section: OutlineEntry, supplies: Sequence[Supply], length: int) -> OutlineEntry:
+        """The section with its new sources and the room to use them; once, if the round is tried again. The
+        room is counted from the section's length now when that is over its plan: counted from the plan, a
+        part on liability pushed the one on costs out (self-driving-cars, 2026-12-26)."""
+        sources, room = section.sources, 0
         for supply in supplies:
             new = tuple(s for s in supply.sources if s not in sources)
             if new:
-                sources, words = (*sources, *new), words + cls.ROOM
+                sources, room = (*sources, *new), room + cls.ROOM
+        words = max(section.words, length) + room if room else section.words
         return section.model_copy(update={"sources": sources, "words": words})

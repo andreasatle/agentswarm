@@ -3,6 +3,7 @@ from pathlib import Path
 from agentswarm.board.artifacts import ArtifactFactory
 from agentswarm.core.domain import OutlineEntry, SectionAssigned, Sized, TeamName
 from agentswarm.evaluation.redteam import Finding, FlawKind
+from agentswarm.teams.documents import SectionLayout
 from agentswarm.teams.review import ReviewCampaign
 from agentswarm.teams.revisions import Change, Placed, Supply, UserRevisions
 from tests.support.harness import Harness
@@ -105,4 +106,14 @@ class TestUserRevisions:
         latest = ReviewCampaign.assignment(path, h.board.current())
         assert latest is not None and latest.section.sources == ("a", "b-01", "b-03")
         assert latest.section.words == 300 + UserRevisions.ROOM
-        assert UserRevisions.supplied(latest.section, (supply,)) == latest.section  # not twice
+        assert UserRevisions.supplied(latest.section, (supply,), 900) == latest.section  # not twice
+
+    def test_room_for_new_sources_comes_on_top_of_what_the_section_already_says(self) -> None:
+        entry = OutlineEntry(title="Experts under load", covers="load", sources=("a",), words=300)
+        supplies = tuple(
+            Supply(section="Experts under load", lacks=f"Thing {n}.", sources=(f"b-{n}",)) for n in range(2)
+        )
+        assert UserRevisions.supplied(entry, supplies, 520).words == 520 + 2 * UserRevisions.ROOM
+        assert UserRevisions.supplied(entry, supplies, 100).words == 300 + 2 * UserRevisions.ROOM
+        placed = UserRevisions.place((), (), SECTIONS, supplies).sections[0]
+        assert placed.words == SectionLayout.length(SECTIONS["sections/02-experts.md"]) > 0

@@ -164,6 +164,11 @@ class SectionLayout:
     END: ClassVar[re.Pattern[str]] = re.compile(r"^(.*?)([.!?]+[\"')\]\u201d\u2019]*)?$", re.S)
 
     @classmethod
+    def length(cls, text: str) -> int:
+        """A written section's words, its heading and citations left out."""
+        return len(cls.CITATION.sub("", "\n".join(text.splitlines()[1:])).split())
+
+    @classmethod
     def markdown(cls, title: str, draft: SectionDraft) -> str:
         parts = [f"## {title}"]
         for block in draft.blocks:
@@ -458,7 +463,7 @@ You are the writer of a document. Write or revise what `instruction.goal` asks f
             )
             if words < SectionLayout.words(fuller) <= assigned.section.words * self.OVER:
                 draft, words = fuller, SectionLayout.words(fuller)
-        before = len(SectionLayout.CITATION.sub("", "\n".join(section.current.splitlines()[1:])).split())
+        before = SectionLayout.length(section.current)
         if before and words < self.KEEP * min(before, assigned.section.words):
             return ExecutorReport(
                 summary=f"the revision would cut {assigned.path} from {before} words to {words}; not written",

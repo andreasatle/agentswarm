@@ -49,7 +49,9 @@ class MaterialPlan(Frozen):
 
 
 class MaterialPlanner:
-    MOST = 3  # needs searched for in a round: each is a search of its own
+    MOST = (
+        6  # needs searched for in a round, each on its own; at three, two of five the user asked for fell out
+    )
     SEARCHES = 4
 
     INSTRUCTIONS = """\
@@ -63,9 +65,10 @@ what the source says. A change needs material when the document leaves out, or t
 the change asks to be covered, and judging by their titles and by what the document takes from them the
 sources don't hold it. Don't ask again for what was sought before without success.
 
-Give one need for each thing missing, with the sections it belongs in, at most three, the most important
-first. Search ranks by matching words, so write keywords narrower than the topic; prefer the primary
-source: the original paper, the standard work, the organization's own documentation."""
+Give one need for each thing missing, with the sections it belongs in, at most six, the most important
+first; two changes about different things are two needs. Search ranks by matching words, so write keywords
+narrower than the topic; prefer the primary source: the original paper, the standard work, the
+organization's own documentation."""
 
     def __init__(self, worker: Worker) -> None:
         self._worker = worker
