@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import ClassVar
 
+import pytest
 from pydantic import BaseModel
 
 from agentswarm.evaluation.citations import (
@@ -131,6 +132,12 @@ class TestChange:
         unknown = Side(size=1, rulings=(None,))
         none = Side(size=0, rulings=())
         assert Change(before=10, after=11, added=unknown, replaced=none).share(0.8) == 0.8
+
+    def test_what_new_statements_lack_is_never_cancelled_by_those_they_replaced(self) -> None:
+        added = Side(size=60, rulings=(Support.SUPPORTED,) * 18 + (Support.PARTLY,) * 2)
+        replaced = Side(size=43, rulings=(Support.SUPPORTED,) * 15 + (Support.PARTLY,) * 5)
+        share = Change(before=208, after=225, added=added, replaced=replaced).share(0.99)
+        assert share == pytest.approx(1 - 6 / 225)  # not 100%
 
     def test_the_record_is_kept_in_the_folder(self, tmp_path: Path) -> None:
         assert AuditRecord.load(tmp_path) is None

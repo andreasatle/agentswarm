@@ -184,11 +184,14 @@ class Change(Frozen):
 
     def share(self, earlier: float) -> float:
         """The share fully supported now, given the share before: moved only by the statements that changed.
-        With a side none of whose statements could be ruled on, nothing is known, and the share stays."""
+        With a side none of whose statements could be ruled on, nothing is known, and the share stays. What
+        the replaced ones lacked comes off what was lacking before, never off the new ones: 18 of 20 new
+        statements held up and the page said 100% (self-driving-cars, 2026-12-26)."""
         if any(side.size and side.count(None) == len(side.rulings) for side in (self.added, self.replaced)):
             return earlier
-        lacking = self.before * (1 - earlier) + self.added.lacking - self.replaced.lacking
-        return 1 - min(max(lacking / self.after, 0.0), 1.0) if self.after else 0.0
+        kept = max(self.before * (1 - earlier) - self.replaced.lacking, 0.0)
+        lacking = kept + self.added.lacking
+        return 1 - min(lacking / self.after, 1.0) if self.after else 0.0
 
     @property
     def error(self) -> float:
