@@ -253,7 +253,9 @@ class TestGather:
         revision, finder = self.gathered(monkeypatch, tmp_path, needs, [])
         assert finder.asked == [] and revision.material == ()
 
-    def test_the_sources_found_join_the_project_once(self, tmp_path: Path) -> None:
+    def test_the_sources_found_join_the_project_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         folder = run(tmp_path)
         folder.sources.mkdir()
         (folder.sources / "paper.txt").write_text("Sleep and memory\nA. Author, the text.")
@@ -268,6 +270,21 @@ class TestGather:
             assert stage.supply(project, folder, material) == supplies  # a round tried again
             assert project.repository.tip(config.levels.base) == tip
             files = project.repository.files_at(config.levels.base)
+            read = ReadingFolder.load(folder.sources)  # a record put right since: its reference follows
+            assert read is not None
+            papers = tuple(
+                f.model_copy(update={"paper": f.paper.model_copy(update={"authors": ("Nick Higham Jr.",)})})
+                for f in read.papers
+            )
+            corrected = read.model_copy(update={"papers": papers})
+
+            def load(_: Path) -> ReadingFolder:
+                return corrected
+
+            monkeypatch.setattr(ReadingFolder, "load", load)
+            stage.supply(project, folder, ())
+            path = stage.level(folder, config) / DocumentAssembly.REFERENCES
+            assert [r.authors for r in DocumentAssembly.references(path)] == ["Higham, N."]
         finally:
             project.close()
         assert supplies == (Supply(section="Replay", lacks="Error in sums.", sources=("higham",)),)

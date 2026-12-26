@@ -616,6 +616,7 @@ class TestWebPage:
         assert Candidate.initialled("The SGLang Team") == "The SGLang Team"  # a group, not "Team, T. S."
         assert Candidate.initialled("Leonardo de Moura") == "de Moura, L."  # not "Moura, L. d."
         assert Candidate.surname("Leonardo de Moura") == "de Moura"
+        assert Candidate.initialled("Philip John Koopman Jr.") == "Koopman, P. J."  # not "Jr., P. J. K."
         assert Candidate.initialled("SurfSense Team") == "SurfSense Team"  # a body, not "Team, S."
 
     def test_authors_given_as_one_string_are_listed_one_each(self) -> None:

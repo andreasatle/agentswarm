@@ -188,11 +188,16 @@ class Candidate(Frozen):
         start = " ".join(words[: cls.SHORT_WORDS]).rstrip(",:;.-") + ("\u2026" if cut else "")
         return f"{site}: {start}"
 
-    @staticmethod
-    def names(author: str) -> list[str]:
+    SUFFIXES: ClassVar[frozenset[str]] = frozenset({"jr", "sr", "ii", "iii", "iv"})
+
+    @classmethod
+    def names(cls, author: str) -> list[str]:
         """The name's words, without a stray initial after the surname: OpenAlex gave "Jan Born A" for Jan
-        Born, and the document cited "Gais and A, 2004" (2026-11-01)."""
+        Born, and the document cited "Gais and A, 2004" (2026-11-01). Nor a "Jr." after it: Philip Koopman
+        was "Jr., P. J. K." (self-driving-cars, 2026-12-26)."""
         names = author.split()
+        while len(names) > 2 and names[-1].rstrip(".").lower() in cls.SUFFIXES:
+            names.pop()
         if len(names) > 2 and len(names[-1].rstrip(".")) == 1:
             return names[:-1]
         return names

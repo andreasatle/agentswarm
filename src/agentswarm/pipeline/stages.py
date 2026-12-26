@@ -423,7 +423,11 @@ class ProjectStage:
         try:
             here = set(level.files())
             listed = DocumentAssembly.references(level.path / DocumentAssembly.REFERENCES)
-            references = list(listed)
+            # written again from the sources' records: a name or title put right since reaches the document
+            records = {SourceText.slug(Path(f).stem, SourceText.NAME): p for f, p in found.items()}
+            references = [
+                records[r.document].reference(r.document) if r.document in records else r for r in listed
+            ]
             for m in material:
                 names: list[str] = []
                 for file in m.files:
