@@ -22,7 +22,15 @@ from pydantic import BaseModel, ConfigDict
 
 from agentswarm.core.config import ModelConfig, RetrievalConfig
 from agentswarm.core.domain import Reference
-from agentswarm.evaluation.papers import ArxivSearch, Candidate, Found, Numbered, ReadingFolder, ThreadExcerpt
+from agentswarm.evaluation.papers import (
+    ArxivSearch,
+    Candidate,
+    Found,
+    Numbered,
+    ReadingFolder,
+    ThreadExcerpt,
+    WebPage,
+)
 from agentswarm.evaluation.qasper import GuideImport
 
 
@@ -311,15 +319,22 @@ review:
     @classmethod
     def recorded(cls, folder: Path) -> tuple[Reference, ...]:
         """The references of the folder's papers, from its reading list, by the names `write` gives their
-        texts; two files with one name are left out, since the list can't tell which is which."""
+        texts; two files with one name are left out, since the list can't tell which is which. A web source
+        whose title is none is under its text's own, in runs from before that was looked for too."""
         listed = ReadingFolder.load(folder)
         named = [
-            (SourceText.slug(Path(f.file).stem, SourceText.NAME), f.paper)
+            (SourceText.slug(Path(f.file).stem, SourceText.NAME), cls.titled(f.paper, folder / f.file))
             for f in (listed.papers if listed is not None else ())
             if f.file is not None
         ]
         names = [name for name, _ in named]
         return tuple(paper.reference(name) for name, paper in named if names.count(name) == 1)
+
+    @staticmethod
+    def titled(paper: Candidate, file: Path) -> Candidate:
+        if WebPage.proper(paper.title) or file.suffix != ".txt" or not file.is_file():
+            return paper
+        return WebPage.retitled(paper, file.read_text().partition("\n\n")[2])  # below its title and address
 
     @classmethod
     def unlisted(cls, folder: Path) -> tuple[str, ...]:
@@ -414,6 +429,7 @@ class DocumentAssembly:
         numbers: dict[str, int] = {}  # a source's key: its reference's document, or the part's name
         entries: dict[str, str] = {}
         pages: dict[str, list[int]] = {}
+        works: dict[tuple[str, str, str], str] = {}  # a work's title, authors and year: its first copy's key
 
         def key_of(part: str) -> tuple[str, str]:
             if references:
@@ -422,11 +438,21 @@ class DocumentAssembly:
                     return reference.document, cls.entry(reference)
             return part, f"`{part}`: {cls.heading(level / 'sources' / f'{part}.md')}"
 
+        def copied(part: str, key: str) -> str:
+            """The first cited copy of the same work: a paper found at two addresses was listed twice
+            (self-driving-future, 2026-12-26)."""
+            reference = cls.owner(part, references)
+            if reference is None or not reference.title:
+                return key
+            work = (ReadingFolder.letters(reference.title), reference.authors, reference.year)
+            return works.setdefault(work, key)
+
         def cited(match: re.Match[str]) -> str:
-            key, entry = key_of(match.group(1))
+            own, entry = key_of(match.group(1))
+            key = copied(match.group(1), own)
             numbers.setdefault(key, len(numbers) + 1)
             entries.setdefault(key, entry)
-            if match.group(2):
+            if match.group(2) and key == own:  # another copy may have other page numbers
                 pages.setdefault(key, []).append(int(match.group(2)))
             return f"@@CITE{numbers[key]}@@"
 

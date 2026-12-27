@@ -137,9 +137,9 @@ class Candidate(Frozen):
         2026-11-25). Split only where every part is a whole name, so "Bogan, Ryan" stays one, and never
         inside a body's name: "National Institute of Standards and Technology (U.S.)" was cited as
         "Standards, N. I. o., (U.S.), T." (ai-regulation-2, 2026-12-24). A note in brackets after a name is
-        left out."""
+        left out. A list with the surnames first is turned round."""
         people: list[str] = []
-        for named in self.authors:
+        for named in (n for author in self.authors for n in self.turned(author)):
             author = self.BRACKETED.sub("", named) or named
             if self.body(author) and "," not in author:
                 people.append(author)
@@ -148,6 +148,16 @@ class Candidate(Frozen):
             whole = len(parts) > 1 and all(len(p.split()) >= 2 for p in parts)
             people.extend(parts if whole else [author])
         return list(dict.fromkeys(people))  # a page named one author twice (lora-qlora)
+
+    @staticmethod
+    def turned(author: str) -> list[str]:
+        """The people of a list that gives surnames first, each as "Danjue Chen": RePEc's "Chen, Danjue &
+        Ahn, Soyoung & Noyce, David A." was cited as "David, C. D. &. A. S. &. N." (self-driving-future,
+        2026-12-26). Anything else as it is."""
+        parts = [[w.strip() for w in p.split(",")] for p in re.split(r"\s+&\s+|\s*;\s*", author.strip(" ;"))]
+        if len(parts) < 2 or any(len(p) != 2 or not all(p) for p in parts):
+            return [author]
+        return [f"{given} {surname}" for surname, given in parts]
 
     SHORT_WORDS: ClassVar[int] = 4  # words of a web page's title in its in-text citation
     LABEL_WORDS: ClassVar[int] = 4  # words of a site's label after a title: " - Informatics Homepages Server"
@@ -958,7 +968,11 @@ class WebPage(Fetching):
     # nor is an address, or a journal's copyright line ("() 1993 Society for Industrial and Applied
     # Mathematics", its sign lost in the scan: Higham's paper in numerical-computing, 2026-12-25)
     NO_TITLE: ClassVar[re.Pattern[str]] = re.compile(
-        r"^https?://|^(?:\(c?\)|\u00a9|copyright\b(?: \u00a9| \(c\))?)\s*(?:19|20)\d{2}\b", re.I
+        r"^https?://|^(?:\(c?\)|\u00a9|copyright\b(?: \u00a9| \(c\))?)\s*(?:19|20)\d{2}\b"
+        # nor the line that says who took part: a report by the World Economic Forum was listed as "In
+        # collaboration with Boston Consulting Group" (self-driving-future, 2026-12-26)
+        r"|^(?:in (?:collaboration|partnership|cooperation) with|prepared (?:by|for)) ",
+        re.I,
     )
     MARKS: ClassVar[str] = (
         " *\u2217\u2020\u2021"  # footnote marks after a title (Wadler: an asterisk operator)
@@ -966,7 +980,7 @@ class WebPage(Fetching):
 
     @classmethod
     def proper(cls, title: str) -> bool:
-        """Whether a title is one, and not a file's name, an address or a copyright line."""
+        """Whether a title is one, and not a file's name, an address, a copyright line or a byline."""
         return bool(title) and not cls.FILE_TITLE.search(title) and not cls.NO_TITLE.search(title)
 
     def record(self, url: str) -> tuple[Candidate, bytes]:
@@ -1286,7 +1300,7 @@ class WebPage(Fetching):
             return paper.model_copy(update={"title": whole})
         if cls.proper(paper.title):
             return paper
-        title = headings[0] if headings else cls.in_capitals(text)
+        title = cls.first_title("\n".join(headings)) if headings else cls.in_capitals(text)
         if not title and cls.FILE_TITLE.search(paper.title) and not cls.NO_TITLE.search(paper.title):
             title = " ".join(re.split(r"[\W_]+", cls.FILE_TITLE.sub("", paper.title))).strip()
         return paper.model_copy(update={"title": title or paper.title})

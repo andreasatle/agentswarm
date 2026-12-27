@@ -262,6 +262,17 @@ class TestCandidate:
         )
         assert twice.reference("twice").authors == "Thinking Machines Lab, Kim, B."
 
+    def test_a_list_with_the_surnames_first_is_turned_round(self) -> None:
+        def cited(author: str) -> str:
+            page = Candidate(id="web:x", title="T", authors=(author,), year=2017, abstract="", site="x.org")
+            return page.reference("x").authors
+
+        assert cited("Chen, Danjue & Ahn, Soyoung & Noyce, David A.") == "Chen, D., Ahn, S., Noyce, D. A."
+        assert cited("Lee, Ann; Kim, Bo") == "Lee, A., Kim, B."
+        assert cited("Ann Lee & Bo Kim") == "Lee, A., Kim, B."
+        assert Candidate.turned("Bogan, Ryan") == ["Bogan, Ryan"]
+        assert Candidate.turned("Smith, Jones & Partners") == ["Smith, Jones & Partners"]
+
     def test_a_file_name_is_readable_plain_and_cut_at_a_word(self) -> None:
         replay = Candidate(
             id="W1",
@@ -768,6 +779,12 @@ class TestWebPage:
         address = paper("web:x", "https://x.org/high93s.pdf")
         assert WebPage.retitled(address, scan).title == "The Accuracy of Floating Point Summation"
         assert WebPage.retitled(address, "Only prose.") == address
+
+    def test_a_line_saying_who_took_part_is_no_title(self) -> None:
+        line = paper("web:x", "In collaboration with Boston Consulting Group")
+        text = "# Autonomous Vehicles: \n\n# Timeline and Roadmap Ahead \n\n## W H I T E P A P E R\n"
+        assert WebPage.retitled(line, text).title == "Autonomous Vehicles: Timeline and Roadmap Ahead"
+        assert WebPage.proper("In Collaboration We Trust")
 
     def test_a_cut_title_is_made_whole_by_the_heading_it_starts(self) -> None:
         cut = paper("web:x", "The Uneven Impact of AI ...")

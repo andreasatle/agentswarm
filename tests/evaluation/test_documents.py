@@ -233,6 +233,26 @@ class TestDocumentAssembly:
         assert "[^2]: Lane (1973). *Venice*. Cited at pages 12, 14.\n" in text
         assert text.index("## References") < text.index("[^1]: ")
 
+    def test_two_copies_of_one_work_are_one_reference(self, tmp_path: Path) -> None:
+        level = tmp_path / "level"
+        (level / "sections").mkdir(parents=True)
+        (level / "docs").mkdir()
+        (level / "sections" / "01-a.md").write_text(
+            "## A\n\nCars [@journal-p001, page 1]. Again [@site-p001, page 7]. Else [@later-p001].\n"
+        )
+        journal = Reference(
+            document="journal", authors="Lane, A.", title="Long-term Cars", year="2016", short="Lane, 2016"
+        )
+        site = journal.model_copy(update={"document": "site", "title": "Long-Term cars"})
+        later = journal.model_copy(update={"document": "later", "year": "2020"})
+        (level / "docs" / "references.json").write_text(
+            json.dumps([r.model_dump() for r in (journal, site, later)])
+        )
+        text = (DocumentAssembly.write(level, tmp_path / "d.md") or tmp_path).read_text()
+        assert "Cars[^1]. Again[^1]. Else[^2].\n" in text
+        assert "[^1]: Lane, A. (2016). *Long-term Cars*. Cited at page 1.\n" in text
+        assert "[^3]" not in text
+
     def test_a_reference_named_by_the_whole_file_name_owns_the_shortened_parts(self) -> None:
         reference = Reference(
             document="bricken-2023-towards-monosemanticity",

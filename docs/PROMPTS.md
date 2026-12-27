@@ -3902,9 +3902,9 @@ class Candidate(Frozen):
         2026-11-25). Split only where every part is a whole name, so "Bogan, Ryan" stays one, and never
         inside a body's name: "National Institute of Standards and Technology (U.S.)" was cited as
         "Standards, N. I. o., (U.S.), T." (ai-regulation-2, 2026-12-24). A note in brackets after a name is
-        left out."""
+        left out. A list with the surnames first is turned round."""
         people: list[str] = []
-        for named in self.authors:
+        for named in (n for author in self.authors for n in self.turned(author)):
             author = self.BRACKETED.sub("", named) or named
             if self.body(author) and "," not in author:
                 people.append(author)
@@ -3913,6 +3913,16 @@ class Candidate(Frozen):
             whole = len(parts) > 1 and all(len(p.split()) >= 2 for p in parts)
             people.extend(parts if whole else [author])
         return list(dict.fromkeys(people))  # a page named one author twice (lora-qlora)
+
+    @staticmethod
+    def turned(author: str) -> list[str]:
+        """The people of a list that gives surnames first, each as "Danjue Chen": RePEc's "Chen, Danjue &
+        Ahn, Soyoung & Noyce, David A." was cited as "David, C. D. &. A. S. &. N." (self-driving-future,
+        2026-12-26). Anything else as it is."""
+        parts = [[w.strip() for w in p.split(",")] for p in re.split(r"\s+&\s+|\s*;\s*", author.strip(" ;"))]
+        if len(parts) < 2 or any(len(p) != 2 or not all(p) for p in parts):
+            return [author]
+        return [f"{given} {surname}" for surname, given in parts]
 
     SHORT_WORDS: ClassVar[int] = 4  # words of a web page's title in its in-text citation
     LABEL_WORDS: ClassVar[int] = 4  # words of a site's label after a title: " - Informatics Homepages Server"
