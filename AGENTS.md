@@ -40,6 +40,19 @@ New code goes in the subpackage whose responsibility it shares; a new subpackage
 - **LangChain and LangGraph stay in `agentswarm/llm/`** (`models.py`, `workers.py`, `embeddings.py`), with one exception: `pipeline/graph.py` builds the document run's LangGraph graph (the user, 2026-11-01: a fixed workflow that pauses for a person, and a learning goal). The rest of the code sees only our own interfaces and Pydantic models. Those files may relax pyright's `reportUnknown*` rules with a file-level comment; nowhere else.
 - **Provider agnostic.** Never hard-code a model provider. Models are chosen in the project config as `"<provider>:<model>"` and built with `init_chat_model`; provider packages are optional extras.
 
+## Where things go
+
+One should in principle be able to read a Python file and understand it (the user, 2026-12-27). Check each new or moved definition against these:
+
+1. **A file makes sense by itself.** Its first lines say what it is for, and a reader doesn't have to search the project to follow it.
+2. **A definition belongs where its subject is,** not in the first file that happened to need it. Check which way the imports then point: data doesn't import from the code that uses it.
+3. **Defined here but not used here: the file says who uses it.** The same goes for a `Protocol`: name the classes that fit it, since a search doesn't find them.
+4. **Neither extreme:** not all types in one file, and not types scattered at random.
+5. **Names say what a thing is.**
+6. **A decision is made in one place.** Other code asks for the answer instead of deciding it again.
+
+Older code that breaks these rules is listed in the backlog ("Definitions in the file they belong to").
+
 ## Deferred work
 
 Anything deliberately postponed goes in [docs/BACKLOG.md](docs/BACKLOG.md), with why and when it is due. Check it at the start of each phase; remove an item in the commit that does it.
