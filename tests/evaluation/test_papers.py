@@ -793,6 +793,39 @@ class TestWebPage:
             "The Uneven Impact of AI: Kenya"
         )
         assert WebPage.retitled(cut, "# Another heading\n") == cut
+        # cut by its site inside a word, and not marked as cut
+        revolve = paper("web:x", "Algorithm 799: Revolve: An implementation of checkpointing f")
+        whole = "Algorithm 799: Revolve: An implementation of checkpointing for the reverse mode"
+        assert WebPage.retitled(revolve, f"# {whole}\n").title == whole
+        complete = paper("web:x", "Algorithm 799: Revolve: An implementation of checkpointing")
+        assert WebPage.retitled(complete, f"# {whole}\n") == complete  # a title the heading goes on from
+
+    def test_a_number_or_a_revision_is_no_title(self) -> None:
+        assert not WebPage.proper("389") and not WebPage.proper("v2")
+        assert WebPage.proper("AI 2027") and WebPage.proper("\u8bba\u6587")
+        assert Candidate.web_title("v2 - Gradient checkpointing") == "Gradient checkpointing"
+
+    def test_a_paper_on_a_site_is_credited_to_the_authors_its_opening_names(self) -> None:
+        class Works:
+            def catalogued(self, title: str) -> Candidate | None:
+                people = ("Andreas Griewank", "Andrea Walther")
+                work = paper("W1", "Algorithm 799: revolve").model_copy(
+                    update={"authors": people, "year": 2000, "venue": "ACM TOMS"}
+                )
+                return work if title.lower() == "algorithm 799: revolve" else None
+
+            def identified(self, doi: str) -> Candidate | None:
+                return None
+
+        page = WebPage(Works())
+        site = paper("web:x", "Algorithm 799: Revolve: An implementation").model_copy(
+            update={"site": "redi.org", "authors": ("redi.org",), "year": 0}
+        )
+        own = page.credited(site, "# Algorithm 799\n\nWalther A.\nAndreas Griewank\n")
+        assert (own.title, own.year, own.venue) == (site.title, 2000, "ACM TOMS")
+        assert own.authors == ("Andreas Griewank", "Andrea Walther")
+        assert page.credited(site, "A blog on what Griewank did.") == site  # not every author is named
+        assert WebPage().credited(site, "Walther, Griewank") == site
 
     def test_a_site_is_named_by_its_own_label_and_that_is_no_pages_title(self) -> None:
         page = "<title>Summation - Reference - Ann van Lee</title>"

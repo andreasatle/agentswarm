@@ -173,6 +173,8 @@ class Candidate(Frozen):
         own = " ".join(title.split())
         own = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", own) or own
         own = re.sub(r"^Paper page - ", "", own) or own  # Hugging Face's page of a paper
+        # a wiki's page by its revision: "v2 - Gradient checkpointing" was listed as "v2" (checkpointing)
+        own = re.sub(r"^v\d[\d.]*\s+[|\u2013\u2014-]\s+", "", own) or own
         own = re.sub(r"^GitHub - [\w.-]+/[\w.-]+:\s*", "", own) or own  # a repository's page (moe-systems-4)
         separators = list(cls.SEPARATOR.finditer(own))
         label = own[separators[-1].end() :] if separators else ""
@@ -980,8 +982,15 @@ class WebPage(Fetching):
 
     @classmethod
     def proper(cls, title: str) -> bool:
-        """Whether a title is one, and not a file's name, an address, a copyright line or a byline."""
-        return bool(title) and not cls.FILE_TITLE.search(title) and not cls.NO_TITLE.search(title)
+        """Whether a title is one, and not a file's name, an address, a copyright line, a byline or a number:
+        a paper that opens with its page number was listed as "389" (checkpointing, 2026-12-28)."""
+        return (
+            cls.WORD.search(title) is not None
+            and not cls.FILE_TITLE.search(title)
+            and not cls.NO_TITLE.search(title)
+        )
+
+    WORD: ClassVar[re.Pattern[str]] = re.compile(r"[^\W\d_]{2}|[\u3040-\u9fff]")  # letters of any script
 
     def record(self, url: str) -> tuple[Candidate, bytes]:
         data = self.fetch(url)
@@ -1292,18 +1301,53 @@ class WebPage(Fetching):
         "ai-policy-statement_0.pdf" and "6337_The_Landscape_of_Agentic_.pdf", and their sites refused the
         PDF itself (ai-regulation-2, rl-agentic); a third by its address (numerical-computing). The first
         heading; else the first words in capitals; else a file's name without its extension and joining
-        marks. A cut title only under the heading it is the start of."""
+        marks. A cut title only under the heading it is the start of, also one its site cut inside a word and
+        left unmarked ("... An implementation of checkpointing f", checkpointing, 2026-12-28)."""
         headings = [" ".join(h.split()) for h in cls.HEADING.findall(text[: cls.OPENING])]
         if Candidate.CUT.search(paper.title):
             start = ReadingFolder.letters(Candidate.CUT.sub("", paper.title))
             whole = next((h for h in headings if ReadingFolder.letters(h).startswith(start)), paper.title)
             return paper.model_copy(update={"title": whole})
         if cls.proper(paper.title):
-            return paper
+            whole = next((h for h in headings if cls.cut_in_word(paper.title, h)), paper.title)
+            return paper.model_copy(update={"title": whole})
         title = cls.first_title("\n".join(headings)) if headings else cls.in_capitals(text)
         if not title and cls.FILE_TITLE.search(paper.title) and not cls.NO_TITLE.search(paper.title):
             title = " ".join(re.split(r"[\W_]+", cls.FILE_TITLE.sub("", paper.title))).strip()
         return paper.model_copy(update={"title": title or paper.title})
+
+    @staticmethod
+    def cut_in_word(title: str, heading: str) -> bool:
+        """Whether the title is the heading's start and ends inside one of its words."""
+        start, rest = heading[: len(title)], heading[len(title) :]
+        return (
+            len(title.split()) >= OpenAlexSearch.CUT_WORDS
+            and start.lower() == title.lower()
+            and rest[:1].isalnum()
+        )
+
+    def credited(self, paper: Candidate, text: str) -> Candidate:
+        """A page cited as its site, with the people, year and venue of the work it holds: the catalogue's
+        work of its title, or of its title without the subtitle, when the page's opening names every one of
+        that work's authors. Two of Griewank's papers were cited as by "ems.press" and "REDI"
+        (checkpointing, 2026-12-28)."""
+        if self._catalogue is None or not paper.site or paper.authors != (paper.site,):
+            return paper
+        opening = ReadingFolder.letters(text[: self.OPENING])
+        for title in dict.fromkeys((paper.title, paper.title.rsplit(": ", 1)[0])):
+            try:
+                work = self._catalogue.catalogued(title)
+            except (OSError, ValueError):
+                return paper
+            if (
+                work is not None
+                and work.authors
+                and all(ReadingFolder.letters(Candidate.surname(a)) in opening for a in work.authors)
+            ):
+                return paper.model_copy(
+                    update={"authors": work.authors, "year": work.year, "venue": work.venue}
+                )
+        return paper
 
     @classmethod
     def in_capitals(cls, text: str) -> str:

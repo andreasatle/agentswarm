@@ -23,7 +23,14 @@ from agentswarm.core.domain import ArtifactId, Level, Resolution, Usage
 from agentswarm.evaluation.citations import AuditRecord, Change, CitationAudit, Support
 from agentswarm.evaluation.documents import DocumentAssembly, DocumentImport, SourceParts, SourceText
 from agentswarm.evaluation.material import MaterialPlanner, MaterialRequest
-from agentswarm.evaluation.papers import Found, OpenAlexSearch, PaperFinder, ReadingFolder, WebPage
+from agentswarm.evaluation.papers import (
+    Catalogue,
+    Found,
+    OpenAlexSearch,
+    PaperFinder,
+    ReadingFolder,
+    WebPage,
+)
 from agentswarm.evaluation.redteam import (
     DocumentAttack,
     DocumentRedTeam,
@@ -263,9 +270,15 @@ class ProjectStage:
     MAX_ROUNDS = 300
     REVIEW = "project-review.yaml"
 
-    def __init__(self, spending: Spending, catalog: TeamCatalog | None = None) -> None:
+    def __init__(
+        self,
+        spending: Spending,
+        catalog: TeamCatalog | None = None,
+        works: Catalogue | None = None,  # where the sources' authors are looked up; None: not looked up
+    ) -> None:
         self._spending = spending
         self._catalog = catalog or TeamCatalog.standard()
+        self._works = works
 
     def config(self, run: DocumentRun, policy: Policy, budget_left: float) -> Path:
         path = run.project / "project.yaml"
@@ -501,6 +514,8 @@ class ProjectStage:
                 before(project)
             asyncio.run(project.run_until_idle(self.MAX_ROUNDS))
             level = self.level(run, config)
+            if self._works is not None:
+                DocumentImport.credit(run.sources, self._works)
             document = DocumentAssembly.write(
                 level, run.board / "document.md", DocumentImport.recorded(run.sources)
             )
@@ -616,11 +631,14 @@ class PageStage:
     """The document as a page beside the run, once it is approved. The program never touches the homepage
     (the user, 2026-11-02: "I don't want the coupling to the homepage"); updating it is a separate job."""
 
-    def __init__(self, renderer: PageRenderer | None = None) -> None:
+    def __init__(self, renderer: PageRenderer | None = None, works: Catalogue | None = None) -> None:
         self._renderer = renderer or PageRenderer()
+        self._works = works  # as ProjectStage's
 
     def publish(self, run: DocumentRun, policy: Policy) -> Path:
         assert run.document is not None
+        if self._works is not None:
+            DocumentImport.credit(run.sources, self._works)
         self.reassemble(run)
         if run.title is not None:
             self.retitle(run.document, run.title)
@@ -748,5 +766,6 @@ class Stages:
     @classmethod
     def real(cls) -> "Stages":
         spending = LedgerSpending()
-        project = ProjectStage(spending)
-        return cls(SourceStage(), project, project, PageStage(), spending, StandInStage())
+        works = OpenAlexSearch()
+        project = ProjectStage(spending, works=works)
+        return cls(SourceStage(), project, project, PageStage(works=works), spending, StandInStage())

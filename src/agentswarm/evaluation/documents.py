@@ -25,6 +25,7 @@ from agentswarm.core.domain import Reference
 from agentswarm.evaluation.papers import (
     ArxivSearch,
     Candidate,
+    Catalogue,
     Found,
     Numbered,
     ReadingFolder,
@@ -332,9 +333,33 @@ review:
 
     @staticmethod
     def titled(paper: Candidate, file: Path) -> Candidate:
-        if WebPage.proper(paper.title) or file.suffix != ".txt" or not file.is_file():
+        """A web source under its own title: the one the search gave, which its file opens with, where its
+        record's is none; else its text's."""
+        if file.suffix != ".txt" or not file.is_file():
             return paper
-        return WebPage.retitled(paper, file.read_text().partition("\n\n")[2])  # below its title and address
+        top, _, text = file.read_text().partition("\n\n")
+        given = Candidate.web_title(top.partition("\n")[0])
+        if not WebPage.proper(paper.title) and WebPage.proper(given):
+            paper = paper.model_copy(update={"title": given})
+        return WebPage.retitled(paper, text)
+
+    @classmethod
+    def credit(cls, folder: Path, catalogue: Catalogue) -> None:
+        """The records of the folder's web sources put right: their own titles, and for a paper cited as its
+        site the people the catalogue names (`WebPage.credited`). Used by the pipeline's stages before they
+        put the document together."""
+        listed = ReadingFolder.load(folder)
+        if listed is None:
+            return
+        page = WebPage(catalogue)
+        papers: list[Found] = []
+        for f in listed.papers:
+            file = folder / f.file if f.file is not None else None
+            if file is not None and file.suffix == ".txt" and file.is_file():
+                text = file.read_text().partition("\n\n")[2]
+                f = f.model_copy(update={"paper": page.credited(cls.titled(f.paper, file), text)})
+            papers.append(f)
+        listed.model_copy(update={"papers": tuple(papers)}).save(folder)
 
     @classmethod
     def unlisted(cls, folder: Path) -> tuple[str, ...]:

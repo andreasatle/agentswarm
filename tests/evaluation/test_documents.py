@@ -327,3 +327,34 @@ class TestReferences:
         recorded = DocumentImport.recorded(tmp_path)
         assert [(r.document, r.title) for r in recorded] == [("lee-2024-on-naps", "On naps")]
         assert DocumentImport.recorded(tmp_path / "none") == ()
+
+    def test_a_web_sources_record_is_put_right_from_its_text_and_the_catalogue(self, tmp_path: Path) -> None:
+        class Works:
+            def catalogued(self, title: str) -> Candidate | None:
+                people = ("Andreas Griewank",)
+                known = title == "Who Invented the Reverse Mode?"
+                return (
+                    Candidate(id="W1", title=title, authors=people, year=2012, abstract="") if known else None
+                )
+
+            def identified(self, doi: str) -> Candidate | None:
+                return None
+
+        def page(file: str, title: str, text: str) -> Found:
+            (tmp_path / file).write_text(text)
+            site = Candidate(id=file, title=title, authors=("x.org",), year=0, abstract="", site="x.org")
+            return Found(paper=site, why="", file=file)
+
+        given = "Who Invented the Reverse Mode?\nhttps://x.org/1\n\n389 Who Invented\nAndreas Griewank\n"
+        wiki = "v2 - Gradient checkpointing\nhttps://x.org/2\n\n# Gradient checkpointing\n"
+        papers = (page("who.txt", "389", given), page("wiki.txt", "v2", wiki))
+        ReadingFolder(topic="t", papers=papers).save(tmp_path)
+        DocumentImport.credit(tmp_path, Works())
+        who, wiki_page = DocumentImport.recorded(tmp_path)
+        assert (who.title, who.authors, who.year) == (
+            "Who Invented the Reverse Mode?",
+            "Griewank, A.",
+            "2012",
+        )
+        assert (wiki_page.title, wiki_page.authors) == ("Gradient checkpointing", "x.org")
+        DocumentImport.credit(tmp_path / "none", Works())  # the user's own files: no reading list

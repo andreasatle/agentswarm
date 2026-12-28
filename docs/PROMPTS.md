@@ -3938,6 +3938,8 @@ class Candidate(Frozen):
         own = " ".join(title.split())
         own = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", own) or own
         own = re.sub(r"^Paper page - ", "", own) or own  # Hugging Face's page of a paper
+        # a wiki's page by its revision: "v2 - Gradient checkpointing" was listed as "v2" (checkpointing)
+        own = re.sub(r"^v\d[\d.]*\s+[|\u2013\u2014-]\s+", "", own) or own
         own = re.sub(r"^GitHub - [\w.-]+/[\w.-]+:\s*", "", own) or own  # a repository's page (moe-systems-4)
         separators = list(cls.SEPARATOR.finditer(own))
         label = own[separators[-1].end() :] if separators else ""
