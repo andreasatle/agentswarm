@@ -368,7 +368,8 @@ class TestPaperFinder:
         for text, kept in (
             (f"Why are decisions sometimes worse with support? Eugenio Alberdi {filler}", False),
             (f"HUMANS AND AUTOMATION: USE, MIS- USE, DISUSE, ABUSE {filler}", True),
-            (f"A reprint, R. Parasuraman and V. Riley {filler}", True),
+            # slides that cite the paper, its title further in than a paper's own
+            (f"Trusting Machines {filler} (Parasuraman and Riley, 1997) {filler * 8} {asked.title}", False),
             ("scanned", True),  # too little text to tell
         ):
             search.text = text

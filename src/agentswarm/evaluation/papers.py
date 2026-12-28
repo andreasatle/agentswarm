@@ -1904,22 +1904,20 @@ class ReadingFolder(Frozen):
 
     OTHER: ClassVar[float] = 0.5  # of the title's words missing from a paper that isn't it
     LEGIBLE: ClassVar[int] = 50  # different words: fewer is a scan, which tells nothing
-    BYLINES: ClassVar[int] = 6000  # characters a paper names its authors in
 
     @classmethod
     def another(cls, paper: Candidate, text: str) -> bool:
-        """Whether a downloaded text is some other paper: it opens with neither the title nor any author.
-        OpenAlex's link for Parasuraman and Riley (1997) served Alberdi et al.'s paper, and the chapter
-        credited the one with the other's words (ai-products, 2026-12-24); of 245 PDFs, the only one."""
+        """Whether a downloaded text is some other paper: it doesn't open with the title, nor with half its
+        words. OpenAlex's link for Parasuraman and Riley (1997) served Alberdi et al.'s paper, and the chapter
+        credited the one with the other's words (ai-products, 2026-12-24). An author's name is no sign of the
+        paper: slides that cite Griewank (1992) were kept as it (checkpointing, 2026-12-28), the only one of
+        255 PDFs the name had saved."""
         start = text[: cls.OPENING].lower()
         words = set(re.findall(r"[a-z0-9]+", start))
         if len(words) < cls.LEGIBLE or cls.letters(paper.title) in cls.letters(start):
             return False
         wanted = {w for w in re.findall(r"[a-z0-9]+", paper.title.lower()) if len(w) > 2}
-        if not wanted or len(wanted & words) >= cls.OTHER * len(wanted):
-            return False
-        opening = cls.letters(text[: cls.BYLINES])
-        return not any(cls.letters(paper.surname(a)) in opening for a in paper.people())
+        return len(wanted & words) < cls.OTHER * len(wanted)
 
     def refreshed(self, files: Sequence[tuple[str, str]]) -> "ReadingFolder":
         """With each paper's file as found among (name, text) of the folder's documents: files known by name
